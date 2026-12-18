@@ -1,0 +1,152 @@
+-- Each way to write text can be read again.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coiltile.crate.proofs.BitsLaws use number-bits
+from Rattle.coiltile.specs.Bits use bits, bits_of, number
+from Rattle.coiltile.specs.Bytes use AreBytes
+from Rattle.coiltile.specs.Text use
+    Reading, all, below, body, bytes, digit_bits, digits, end, is_digit, is_symbol, mode_of, onto,
+    read_body, read_bytes, read_digits, read_symbols, symbol, symbol_bits, symbol_value, symbols,
+    value_or_0
+from native.Bool use ltb
+from native.List use length
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true true _ = (refl, refl)
+both true false holds = absurd cc
+both false _ holds = absurd cc
+
+-- What a number that was written gives, and then the rest.
+below-number :
+    (limit : ℕ) (front : ℕ → List ℕ) (further : List Bool → Reading) (count n : ℕ)
+    (rest : List Bool)
+    → n < 2 ^ count
+    → n < limit
+    → below limit front further (number count (bits count n ++ rest))
+      ≡ onto (front n) (further rest)
+below-number limit front further count n rest small allowed =
+    let is : ltb n limit ≡ true = grind only allowed in
+    ap (below limit front further) (number-bits count n rest small)
+    ∙ ap (λ test. cond test (onto (front n) (further rest)) none) is
+
+digit-bounds : (c : ℕ) → is_digit c ≡ true → (48 ≤ c) × (c < 58)
+digit-bounds c is = (grind, grind)
+
+pub read-digits : (text : List ℕ) (rest : List Bool)
+    → all is_digit text ≡ true
+    → read_digits (length text) (digit_bits text ++ rest) ≡ some (text, rest)
+read-digits [] rest _ = refl
+read-digits [ a ] rest are =
+    let is = digit-bounds a (both (is_digit a) true are).0 in
+    let back : a - 48 + 48 ≡ a = omega only is in
+    below-number 10 (λ n. [ n + 48 ]) end 4 (a - 48) rest (omega only is) (omega only is)
+    ∙ ap (λ c. some ([ c ], rest)) back
+read-digits [ a, b ] rest are =
+    let parts = both (is_digit a) (is_digit b && true) are in
+    let is-a = digit-bounds a parts.0 in
+    let is-b = digit-bounds b (both (is_digit b) true parts.1).0 in
+    let n = (a - 48) * 10 + (b - 48) in
+    let back-a : n / 10 + 48 ≡ a = omega only (is-a, is-b) in
+    let back-b : n % 10 + 48 ≡ b = omega only (is-a, is-b) in
+    below-number 100 (λ n. [ n / 10 + 48, n % 10 + 48 ]) end 7 n rest (omega only (is-a, is-b))
+      (omega only (is-a, is-b))
+    ∙ ap (λ c. some ([ c, n % 10 + 48 ], rest)) back-a
+    ∙ ap (λ c. some ([ a, c ], rest)) back-b
+read-digits (a ∷ b ∷ c ∷ text) rest are =
+    let parts = both (is_digit a) (is_digit b && (is_digit c && all is_digit text)) are in
+    let more = both (is_digit b) (is_digit c && all is_digit text) parts.1 in
+    let last = both (is_digit c) (all is_digit text) more.1 in
+    let is-a = digit-bounds a parts.0 in
+    let is-b = digit-bounds b more.0 in
+    let is-c = digit-bounds c last.0 in
+    let n = (a - 48) * 100 + (b - 48) * 10 + (c - 48) in
+    let back-a : n / 100 + 48 ≡ a = omega only (is-a, is-b, is-c) in
+    let back-b : n / 10 % 10 + 48 ≡ b = omega only (is-a, is-b, is-c) in
+    let back-c : n % 10 + 48 ≡ c = omega only (is-a, is-b, is-c) in
+    let front : ℕ → List ℕ = λ n. [ n / 100 + 48, n / 10 % 10 + 48, n % 10 + 48 ] in
+    ap (λ stream. below 1000 front (read_digits (length text)) (number 10 stream))
+      (append_assoc (bits 10 n) (digit_bits text) rest)
+    ∙ below-number 1000 front (read_digits (length text)) 10 n (digit_bits text ++ rest)
+        (omega only (is-a, is-b, is-c)) (omega only (is-a, is-b, is-c))
+    ∙ ap (onto (front n)) (read-digits text rest last.1)
+    ∙ ap (λ c. some (c ∷ (n / 10 % 10 + 48) ∷ (n % 10 + 48) ∷ text, rest)) back-a
+    ∙ ap (λ c. some (a ∷ c ∷ (n % 10 + 48) ∷ text, rest)) back-b
+    ∙ ap (λ c. some (a ∷ b ∷ c ∷ text, rest)) back-c
+
+symbol-small : (c : ℕ) → value_or_0 (symbol_value c) < 45
+symbol-small c = grind
+
+symbol-back : (c : ℕ) → is_symbol c ≡ true → symbol (value_or_0 (symbol_value c)) ≡ c
+symbol-back c is = grind only is
+
+pub read-symbols : (text : List ℕ) (rest : List Bool)
+    → all is_symbol text ≡ true
+    → read_symbols (length text) (symbol_bits text ++ rest) ≡ some (text, rest)
+read-symbols [] rest _ = refl
+read-symbols [ a ] rest are =
+    let small = symbol-small a in
+    below-number 45 (λ n. [ symbol n ]) end 6 (value_or_0 (symbol_value a)) rest (omega only small)
+      small
+    ∙ ap (λ c. some ([ c ], rest)) (symbol-back a (both (is_symbol a) true are).0)
+read-symbols (a ∷ b ∷ text) rest are =
+    let parts = both (is_symbol a) (is_symbol b && all is_symbol text) are in
+    let more = both (is_symbol b) (all is_symbol text) parts.1 in
+    pair-back (value_or_0 (symbol_value a)) (value_or_0 (symbol_value b)) (symbol-small a)
+      (symbol-small b) (symbol-back a parts.0) (symbol-back b more.0)
+      (read-symbols text rest more.1)
+  where
+    pair-back : (u v : ℕ)
+        → u < 45
+        → v < 45
+        → symbol u ≡ a
+        → symbol v ≡ b
+        → read_symbols (length text) (symbol_bits text ++ rest) ≡ some (text, rest)
+        → below 2025
+            (λ n. [ symbol (n / 45), symbol (n % 45) ])
+            (read_symbols (length text))
+            (number 11 (bits 11 (u * 45 + v) ++ symbol_bits text ++ rest))
+          ≡ some (a ∷ b ∷ text, rest)
+    pair-back u v small-u small-v is-a is-b further =
+        let front : ℕ → List ℕ = λ n. [ symbol (n / 45), symbol (n % 45) ] in
+        let high : (u * 45 + v) / 45 ≡ u = omega only small-v in
+        let low : (u * 45 + v) % 45 ≡ v = omega only small-v in
+        ap (λ stream. below 2025 front (read_symbols (length text)) (number 11 stream))
+          (append_assoc (bits 11 (u * 45 + v)) (symbol_bits text) rest)
+        ∙ below-number 2025 front (read_symbols (length text)) 11 (u * 45 + v)
+            (symbol_bits text ++ rest) (omega only (small-u, small-v))
+            (omega only (small-u, small-v))
+        ∙ ap (onto (front (u * 45 + v))) further
+        ∙ ap (λ c. some (c ∷ symbol ((u * 45 + v) % 45) ∷ text, rest)) (ap symbol high ∙ is-a)
+        ∙ ap (λ c. some (a ∷ c ∷ text, rest)) (ap symbol low ∙ is-b)
+
+pub read-bytes : (text : List ℕ) (rest : List Bool)
+    → AreBytes text
+    → read_bytes (length text) (bits_of text ++ rest) ≡ some (text, rest)
+read-bytes [] rest _ = refl
+read-bytes (byte ∷ text) rest are =
+    ap (λ stream. below 256 (λ n. [ n ]) (read_bytes (length text)) (number 8 stream))
+      (append_assoc (bits 8 byte) (bits_of text) rest)
+    ∙ below-number 256 (λ n. [ n ]) (read_bytes (length text)) 8 byte (bits_of text ++ rest) are.0
+        are.0
+    ∙ ap (onto [ byte ]) (read-bytes text rest are.1)
+
+pub read-body : (text : List ℕ) (rest : List Bool)
+    → AreBytes text
+    → read_body (mode_of text) (length text) (body (mode_of text) text ++ rest) ≡ some (text, rest)
+read-body text rest are = go (all is_digit text) refl (all is_symbol text) refl
+  where
+    go : (digital : Bool)
+        → all is_digit text ≡ digital
+        → (symbolic : Bool) → all is_symbol text ≡ symbolic
+        → read_body
+            (cond digital digits (cond symbolic symbols bytes))
+            (length text)
+            (body (cond digital digits (cond symbolic symbols bytes)) text ++ rest)
+          ≡ some (text, rest)
+    go true is _ _ = read-digits text rest is
+    go false _ true is = read-symbols text rest is
+    go false _ false _ = read-bytes text rest are

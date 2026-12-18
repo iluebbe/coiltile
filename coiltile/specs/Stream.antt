@@ -1,0 +1,104 @@
+-- The data codewords of a text, and what a reader makes of them.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌^◌
+from Rattle.coiltile.specs.Bits use bits, bits_of, bytes_of, number
+from Rattle.coiltile.specs.Text use Mode, Reading, body, bytes, digits, mode_of, read_body, symbols
+from Rattle.coiltile.specs.Version use Level, capacity
+from native.Bool use eqb, leb, ltb
+from native.List use length, replicate
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub indicator : Mode → ℕ
+indicator digits = 1
+indicator symbols = 2
+indicator bytes = 4
+
+-- How many bits say how long the text is.
+abbrev pub length_bits : Mode → (version : ℕ) → ℕ
+length_bits digits version = cond (ltb version 10) 10 (cond (ltb version 27) 12 14)
+length_bits symbols version = cond (ltb version 10) 9 (cond (ltb version 27) 11 13)
+length_bits bytes version = cond (ltb version 10) 8 16
+
+abbrev pub segment_in : Mode → (version : ℕ) → List ℕ → List Bool
+segment_in mode version text =
+    bits 4 (indicator mode) ++ bits (length_bits mode version) (length text) ++ body mode text
+
+-- An empty text needs no segment.
+abbrev pub segment : (version : ℕ) → List ℕ → List Bool
+segment _ [] = []
+segment version (c ∷ text) = segment_in (mode_of (c ∷ text)) version (c ∷ text)
+
+-- Four zeros end it, or fewer if there is no room, and more fill up the last byte.
+abbrev pub close : (room : ℕ) → List Bool → List Bool
+close room stream =
+    stream ++ replicate (cond (ltb room 4) room (4 + (8 - (length stream + 4) % 8) % 8)) false
+
+-- These two take turns in what is left.
+abbrev pub filler : (count now then : ℕ) → List ℕ
+filler zero _ _ = []
+filler (suc count) now then = now ∷ filler count then now
+
+abbrev pub fill : (size : ℕ) → List ℕ → List ℕ
+fill size data_bytes = data_bytes ++ filler (size - length data_bytes) 236 17
+
+abbrev pub write : (version : ℕ) → Level → List ℕ → List ℕ
+write version level text =
+    let stream = segment version text in
+    fill (capacity version level)
+      (bytes_of (close (capacity version level * 8 - length stream) stream))
+
+abbrev pub fits : (version : ℕ) → Level → List ℕ → Bool
+fits version level text =
+    leb (length (segment version text)) (capacity version level * 8)
+    && ltb (length text) (2 ^ length_bits (mode_of text) version)
+
+-- The smallest version that the text fits in, if any does.
+abbrev pub smallest_from : (tries version : ℕ) → Level → List ℕ → Option ℕ
+smallest_from zero _ _ _ = none
+smallest_from (suc tries) version level text =
+    cond (fits version level text) (some version) (smallest_from tries (suc version) level text)
+
+abbrev pub smallest : Level → List ℕ → Option ℕ
+smallest = smallest_from 40 1
+
+-- A reader takes segments, until it finds the end or has fewer than four bits left.
+
+abbrev pub mode_from : ℕ → Option Mode
+mode_from n =
+    cond (eqb n 1) (some digits) (cond (eqb n 2) (some symbols) (cond (eqb n 4) (some bytes) none))
+
+abbrev pub is_end : Option (ℕ × List Bool) → Bool
+is_end none = true
+is_end (some (n, _)) = eqb n 0
+
+abbrev pub read_counted : Mode → Option (ℕ × List Bool) → Reading
+read_counted _ none = none
+read_counted mode (some (count, rest)) = read_body mode count rest
+
+abbrev pub read_in : (version : ℕ) → Option Mode → List Bool → Reading
+read_in _ none _ = none
+read_in version (some mode) from = read_counted mode (number (length_bits mode version) from)
+
+abbrev pub read_segment : (version : ℕ) → Option (ℕ × List Bool) → Reading
+read_segment _ none = none
+read_segment version (some (n, rest)) = read_in version (mode_from n) rest
+
+abbrev pub prepend : List ℕ → Option (List ℕ) → Option (List ℕ)
+prepend _ none = none
+prepend front (some text) = some (front ++ text)
+
+abbrev pub and_then : Reading → (further : List Bool → Option (List ℕ)) → Option (List ℕ)
+and_then none _ = none
+and_then (some (text, rest)) further = prepend text (further rest)
+
+-- Every segment takes bits, so there are fewer of them than bits.
+abbrev pub read_from : (segments version : ℕ) → List Bool → Option (List ℕ)
+read_from zero _ _ = none
+read_from (suc segments) version from =
+    cond (is_end (number 4 from)) (some [])
+      (and_then (read_segment version (number 4 from)) (read_from segments version))
+
+abbrev pub read : (version : ℕ) → List ℕ → Option (List ℕ)
+read version codewords = read_from (suc (length (bits_of codewords))) version (bits_of codewords)

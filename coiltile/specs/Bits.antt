@@ -1,0 +1,36 @@
+-- Numbers as bits, and bits as bytes. The highest bit comes first.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌
+from native.Bool use eqb
+from std.Bool use Bool, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub bits : (count n : ℕ) → List Bool
+bits zero _ = []
+bits (suc count) n = bits count (n / 2) ++ [ eqb (n % 2) 1 ]
+
+abbrev pub bits_of : List ℕ → List Bool
+bits_of [] = []
+bits_of (byte ∷ rest) = bits 8 byte ++ bits_of rest
+
+abbrev pub next : (above : ℕ) → Bool → ℕ
+next above bit = above * 2 + cond bit 1 0
+
+-- A byte is done when there is no room in it. Bits that don't fill one are left out.
+abbrev pub pack : (room above : ℕ) → List Bool → List ℕ
+pack _ _ [] = []
+pack zero above (bit ∷ rest) = next above bit ∷ pack 7 0 rest
+pack (suc room) above (bit ∷ rest) = pack room (next above bit) rest
+
+abbrev pub bytes_of : List Bool → List ℕ
+bytes_of = pack 7 0
+
+-- Reads that many bits as a number, and gives what is left too.
+abbrev pub number_from : (count above : ℕ) → List Bool → Option (ℕ × List Bool)
+number_from zero above rest = some (above, rest)
+number_from (suc _) _ [] = none
+number_from (suc count) above (bit ∷ rest) = number_from count (next above bit) rest
+
+abbrev pub number : (count : ℕ) → List Bool → Option (ℕ × List Bool)
+number count = number_from count 0

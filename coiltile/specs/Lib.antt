@@ -1,0 +1,7 @@
+-- What a QR code says. `Stream` has how a text becomes codewords, and how a reader gets it back.
+
+pub mod Bits
+pub mod Bytes
+pub mod Stream
+pub mod Text
+pub mod Version

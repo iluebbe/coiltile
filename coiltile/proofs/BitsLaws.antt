@@ -1,0 +1,129 @@
+-- Bits give back the numbers and bytes that they were made from, and the other way round.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.coiltile.specs.Bits use bits, bits_of, bytes_of, next, number, number_from, pack
+from native.Bool use eqb
+from native.List use
+    drop, length, length-append, length-drop, length-take_of_le, take, take-append-drop
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub length-bits : (count n : ℕ) → length (bits count n) ≡ count
+length-bits zero n = refl
+length-bits (suc count) n =
+    omega (length-append (bits count (n / 2)) [ eqb (n % 2) 1 ], length-bits count (n / 2))
+
+abbrev pub value_from : (above : ℕ) → List Bool → ℕ
+value_from above [] = above
+value_from above (bit ∷ rest) = value_from (next above bit) rest
+
+value-append : (above : ℕ) (front : List Bool) (bit : Bool)
+    → value_from above (front ++ [ bit ]) ≡ next (value_from above front) bit
+value-append above [] bit = refl
+value-append above (first ∷ front) bit = value-append (next above first) front bit
+
+last-bit : (n : ℕ) → next (n / 2) (eqb (n % 2) 1) ≡ n
+last-bit n = grind
+
+pub value-bits : (count n : ℕ) → n < 2 ^ count → value_from 0 (bits count n) ≡ n
+value-bits zero n small = omega
+value-bits (suc count) n small =
+    value-append 0 (bits count (n / 2)) (eqb (n % 2) 1)
+    ∙ ap (λ above. next above (eqb (n % 2) 1)) (value-bits count (n / 2) omega)
+    ∙ last-bit n
+
+number-append : (above : ℕ) (front rest : List Bool)
+    → number_from (length front) above (front ++ rest) ≡ some (value_from above front, rest)
+number-append above [] rest = refl
+number-append above (bit ∷ front) rest = number-append (next above bit) front rest
+
+pub number-bits : (count n : ℕ) (rest : List Bool)
+    → n < 2 ^ count
+    → number count (bits count n ++ rest) ≡ some (n, rest)
+number-bits count n rest small =
+    ap (λ size. number_from size 0 (bits count n ++ rest)) (sym (length-bits count n))
+    ∙ number-append 0 (bits count n) rest
+    ∙ ap (λ value. some (value, rest)) (value-bits count n small)
+
+next-half : (above : ℕ) (bit : Bool) → next above bit / 2 ≡ above
+next-half above true = omega
+next-half above false = omega
+
+next-last : (above : ℕ) (bit : Bool) → eqb (next above bit % 2) 1 ≡ bit
+next-last above true = grind
+next-last above false = grind
+
+bits-value : (more above : ℕ) (list : List Bool)
+    → bits (length list + more) (value_from above list) ≡ bits more above ++ list
+bits-value more above [] =
+    ap (λ count. bits count above) (zero-more more) ∙ sym (append-nil (bits more above))
+  where
+    zero-more : (n : ℕ) → 0 + n ≡ n
+    zero-more n = omega
+bits-value more above (bit ∷ rest) =
+    ap (λ count. bits count (value_from (next above bit) rest)) (moved (length rest) more)
+    ∙ bits-value (suc more) (next above bit) rest
+    ∙ ap (λ half. bits more half ++ [ eqb (next above bit % 2) 1 ] ++ rest) (next-half above bit)
+    ∙ ap (λ last. bits more above ++ [ last ] ++ rest) (next-last above bit)
+    ∙ append_assoc (bits more above) [ bit ] rest
+  where
+    moved : (a b : ℕ) → suc a + b ≡ a + suc b
+    moved a b = omega
+
+bits-whole : (list : List Bool) → bits (length list) (value_from 0 list) ≡ list
+bits-whole list =
+    ap (λ count. bits count (value_from 0 list)) (more (length list)) ∙ bits-value 0 0 list
+  where
+    more : (n : ℕ) → n ≡ n + 0
+    more n = omega
+
+pack-append : (above : ℕ) (bit : Bool) (front rest : List Bool)
+    → pack (length front) above (bit ∷ front ++ rest)
+      ≡ value_from above (bit ∷ front) ∷ pack 7 0 rest
+pack-append above bit [] rest = refl
+pack-append above bit (first ∷ front) rest = pack-append (next above bit) first front rest
+
+pub bytes-first : (first rest : List Bool)
+    → length first ≡ 8
+    → bytes_of (first ++ rest) ≡ value_from 0 first ∷ bytes_of rest
+bytes-first [] rest long = absurd omega
+bytes-first (bit ∷ first) rest long =
+    let seven : 7 ≡ length first = omega only long in
+    ap (λ room. pack room 0 (bit ∷ first ++ rest)) seven ∙ pack-append 0 bit first rest
+
+pub bits-bytes : (count : ℕ) (stream : List Bool)
+    → length stream ≡ 8 * count
+    → bits_of (bytes_of stream) ≡ stream
+bits-bytes zero [] long = refl
+bits-bytes zero (bit ∷ stream) long = absurd omega
+bits-bytes (suc count) stream long =
+    let first = take 8 stream in
+    let rest = drop 8 stream in
+    let eight : length first ≡ 8 = length-take_of_le 8 stream (omega only long) in
+    let split = take-append-drop 8 stream in
+    ap (λ all. bits_of (bytes_of all)) (sym split)
+    ∙ ap bits_of (bytes-first first rest eight)
+    ∙ ap (λ size. bits size (value_from 0 first) ++ bits_of (bytes_of rest)) (sym eight)
+    ∙ ap (λ front. front ++ bits_of (bytes_of rest)) (bits-whole first)
+    ∙ ap (λ back. first ++ back) (bits-bytes count rest (omega only (length-drop 8 stream, long)))
+    ∙ split
+
+pub length-bytes :
+    (count : ℕ) (stream : List Bool) → length stream ≡ 8 * count → length (bytes_of stream) ≡ count
+length-bytes zero [] long = refl
+length-bytes zero (bit ∷ stream) long = absurd omega
+length-bytes (suc count) stream long =
+    let first = take 8 stream in
+    let rest = drop 8 stream in
+    let eight : length first ≡ 8 = length-take_of_le 8 stream (omega only long) in
+    ap (λ all. length (bytes_of all)) (sym (take-append-drop 8 stream))
+    ∙ ap length (bytes-first first rest eight)
+    ∙ ap suc (length-bytes count rest (omega only (length-drop 8 stream, long)))
+
+pub bits_of-append : (left right : List ℕ) → bits_of (left ++ right) ≡ bits_of left ++ bits_of right
+bits_of-append [] right = refl
+bits_of-append (byte ∷ left) right =
+    ap (λ rest. bits 8 byte ++ rest) (bits_of-append left right)
+    ∙ sym (append_assoc (bits 8 byte) (bits_of left) (bits_of right))

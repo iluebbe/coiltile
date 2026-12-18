@@ -1,0 +1,290 @@
+-- A reader gets back the text that the codewords were made from.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coiltile.crate.proofs.BitsLaws use
+    bits-bytes, bits_of-append, length-bits, length-bytes, number-bits
+from Rattle.coiltile.crate.proofs.TextLaws use read-body
+from Rattle.coiltile.specs.Bits use bits, bits_of, bytes_of
+from Rattle.coiltile.specs.Bytes use AreBytes
+from Rattle.coiltile.specs.Stream use
+    and_then, close, filler, fits, indicator, is_end, length_bits, mode_from, prepend, read,
+    read_counted, read_from, read_in, read_segment, segment, segment_in, smallest, smallest_from,
+    write
+from Rattle.coiltile.specs.Text use Mode, body, bytes, digits, mode_of, symbols
+from Rattle.coiltile.specs.Version use Level, capacity
+from native.Bool use eqb, leb, ltb
+from native.List use length, length-append, length-replicate, replicate
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true true _ = (refl, refl)
+both true false holds = absurd cc
+both false _ holds = absurd cc
+
+-- What a reader takes for the end, however many segments it may still read.
+abbrev Ends : (version : ℕ) → List Bool → Type 0
+Ends version tail = (segments : ℕ) → read_from (suc segments) version tail ≡ some []
+
+four-end : (version more : ℕ) (rest : List Bool)
+    → Ends version (replicate (suc (suc (suc (suc more)))) false ++ rest)
+unfolding replicate
+four-end version more rest segments = refl
+
+ends-zeros :
+    (version more : ℕ) (rest : List Bool) → Ends version (replicate (4 + more) false ++ rest)
+ends-zeros version more rest segments =
+    ap (λ count. read_from (suc segments) version (replicate count false ++ rest)) (four more)
+    ∙ four-end version more rest segments
+  where
+    four : (n : ℕ) → 4 + n ≡ suc (suc (suc (suc n)))
+    four n = omega
+
+ends-short : (version room : ℕ) → room < 4 → Ends version (replicate room false)
+unfolding replicate
+ends-short version zero _ segments = refl
+ends-short version (suc zero) _ segments = refl
+ends-short version (suc (suc zero)) _ segments = refl
+ends-short version (suc (suc (suc zero))) _ segments = refl
+ends-short version (suc (suc (suc (suc room)))) small segments = absurd omega
+
+-- One segment.
+
+mode-back : (mode : Mode) → mode_from (indicator mode) ≡ some mode
+mode-back digits = refl
+mode-back symbols = refl
+mode-back bytes = refl
+
+no-end : (mode : Mode) → eqb (indicator mode) 0 ≡ false
+no-end digits = refl
+no-end symbols = refl
+no-end bytes = refl
+
+indicator-small : (mode : Mode) → indicator mode < 2 ^ 4
+indicator-small digits = omega
+indicator-small symbols = omega
+indicator-small bytes = omega
+
+read-one : (segments version : ℕ) (text : List ℕ) (tail : List Bool)
+    → AreBytes text
+    → length text < 2 ^ length_bits (mode_of text) version
+    → read_from (suc segments) version (segment_in (mode_of text) version text ++ tail)
+      ≡ prepend text (read_from segments version tail)
+read-one segments version text tail are short =
+    let mode = mode_of text in
+    let size = length_bits mode version in
+    let further = bits size (length text) ++ (body mode text ++ tail) in
+    let moved : segment_in mode version text ++ tail ≡ bits 4 (indicator mode) ++ further =
+      append_assoc (bits 4 (indicator mode) ++ bits size (length text)) (body mode text) tail
+      ∙ append_assoc (bits 4 (indicator mode)) (bits size (length text)) (body mode text ++ tail) in
+    let first = number-bits 4 (indicator mode) further (indicator-small mode) in
+    let counted = number-bits size (length text) (body mode text ++ tail) short in
+    let step : Option (ℕ × List Bool) → Option (List ℕ) = λ it.
+      cond (is_end it) (some [])
+        (and_then (read_segment version it) (read_from segments version)) in
+    ap (read_from (suc segments) version) moved
+    ∙ ap step first
+    ∙ ap
+        (λ test. cond test (some []) (
+          and_then (read_in version (mode_from (indicator mode)) further)
+            (read_from segments version)))
+        (no-end mode)
+    ∙ ap (λ it. and_then (read_in version it further) (read_from segments version)) (mode-back mode)
+    ∙ ap (λ it. and_then (read_counted mode it) (read_from segments version)) counted
+    ∙ ap (λ it. and_then it (read_from segments version)) (read-body text tail are)
+
+-- The end fills up the last byte, and no more than there is room for.
+
+zeros : (size room : ℕ) → ℕ
+zeros size room = cond (ltb room 4) room (4 + (8 - (size + 4) % 8) % 8)
+
+zeros-short : (size room : ℕ) → ltb room 4 ≡ true → zeros size room ≡ room
+unfolding zeros
+zeros-short size room short = ap (λ test. cond test room (4 + (8 - (size + 4) % 8) % 8)) short
+
+even : (size room whole : ℕ) → size + room ≡ 8 * whole → (size + zeros size room) % 8 ≡ 0
+unfolding zeros
+even size room whole is = go (ltb room 4)
+  where
+    go : (short : Bool) → (size + cond short room (4 + (8 - (size + 4) % 8) % 8)) % 8 ≡ 0
+    go true = omega only is
+    go false = omega
+
+-- What is after the segment, in the bits of the codewords.
+tail-of : (whole : ℕ) → List Bool → List Bool
+tail-of whole stream =
+    let room = whole * 8 - length stream in
+    let closed = close room stream in
+    replicate (zeros (length stream) room) false
+    ++ bits_of (filler (whole - length (bytes_of closed)) 236 17)
+
+bits-written : (version : ℕ) (level : Level) (text : List ℕ)
+    → length (segment version text) ≤ capacity version level * 8
+    → bits_of (write version level text)
+      ≡ segment version text ++ tail-of (capacity version level) (segment version text)
+unfolding tail-of zeros
+bits-written version level text room-enough =
+    let whole = capacity version level in
+    let stream = segment version text in
+    let size = length stream in
+    let room = whole * 8 - size in
+    let closed = close room stream in
+    let is : size + room ≡ 8 * whole = omega only room-enough in
+    let long : length closed ≡ size + zeros size room =
+      length-append stream (replicate (zeros size room) false)
+      ∙ ap (λ n. size + n) (length-replicate (zeros size room) false) in
+    let count = (size + zeros size room) / 8 in
+    let eights : length closed ≡ 8 * count = omega only (long, even size room whole is) in
+    let rest = bits_of (filler (whole - length (bytes_of closed)) 236 17) in
+    bits_of-append (bytes_of closed) (filler (whole - length (bytes_of closed)) 236 17)
+    ∙ ap (λ front. front ++ rest) (bits-bytes count closed eights)
+    ∙ append_assoc stream (replicate (zeros size room) false) rest
+
+tail-ends : (version whole : ℕ) (stream : List Bool)
+    → length stream ≤ whole * 8
+    → Ends version (tail-of whole stream)
+unfolding tail-of zeros
+tail-ends version whole stream room-enough =
+    let size = length stream in
+    let room = whole * 8 - size in
+    let closed = close room stream in
+    let is : size + room ≡ 8 * whole = omega only room-enough in
+    let long : length closed ≡ size + zeros size room =
+      length-append stream (replicate (zeros size room) false)
+      ∙ ap (λ n. size + n) (length-replicate (zeros size room) false) in
+    go (ltb room 4) refl
+      λ short. length-bytes whole closed (omega only (long, is, zeros-short size room short))
+  where
+    go : (short : Bool)
+        → ltb (whole * 8 - length stream) 4 ≡ short
+        → (ltb (whole * 8 - length stream) 4 ≡ true
+            → length (bytes_of (close (whole * 8 - length stream) stream)) ≡ whole)
+        → Ends version (
+            replicate
+              (cond short (whole * 8 - length stream) (4 + (8 - (length stream + 4) % 8) % 8))
+              false
+            ++ bits_of (
+                filler
+                  (whole - length (bytes_of (close (whole * 8 - length stream) stream)))
+                  236 17))
+    go true is full = λ segments.
+        let room = whole * 8 - length stream in
+        let small : room < 4 = grind only is in
+        let none : whole - length (bytes_of (close room stream)) ≡ 0 = omega only (full is) in
+        ap
+          (λ count.
+            read_from (suc segments) version
+              (replicate room false ++ bits_of (filler count 236 17)))
+          none
+        ∙ ap (read_from (suc segments) version) (append-nil (replicate room false))
+        ∙ ends-short version room small segments
+    go false _ _ = ends-zeros version ((8 - (length stream + 4) % 8) % 8) (
+        bits_of
+          (filler (whole - length (bytes_of (close (whole * 8 - length stream) stream))) 236 17))
+
+segment-long : (version c : ℕ) (text : List ℕ) → 4 ≤ length (segment version (c ∷ text))
+segment-long version c text =
+    let mode = mode_of (c ∷ text) in
+    let size = bits (length_bits mode version) (length (c ∷ text)) in
+    omega only (length-append (bits 4 (indicator mode) ++ size) (body mode (c ∷ text)),
+      length-append (bits 4 (indicator mode)) size, length-bits 4 (indicator mode))
+
+pub read-write : (version : ℕ) (level : Level) (text : List ℕ)
+    → AreBytes text
+    → fits version level text ≡ true
+    → read version (write version level text) ≡ some text
+read-write version level text are fit =
+    let parts =
+      both (leb (length (segment version text)) (capacity version level * 8))
+        (ltb (length text) (2 ^ length_bits (mode_of text) version)) fit in
+    let enough : length (segment version text) ≤ capacity version level * 8 = grind only parts.0 in
+    let short : length text < 2 ^ length_bits (mode_of text) version = grind only parts.1 in
+    let written = bits-written version level text enough in
+    let size = length (bits_of (write version level text)) in
+    let tail = tail-of (capacity version level) (segment version text) in
+    ap (read_from (suc size) version) written
+    ∙ back text size (ap length written ∙ length-append (segment version text) tail) are short tail
+        (tail-ends version (capacity version level) (segment version text) enough)
+  where
+    back : (text : List ℕ) (size : ℕ)
+        → size ≡ length (segment version text)
+            + length (tail-of (capacity version level) (segment version text))
+        → AreBytes text
+        → length text < 2 ^ length_bits (mode_of text) version
+        → (tail : List Bool) → Ends version tail
+        → read_from (suc size) version (segment version text ++ tail) ≡ some text
+    back [] size _ _ _ tail ends = ends size
+    back (c ∷ text) size is are short tail ends =
+        let whole = c ∷ text in
+        let mode = mode_of whole in
+        let some-bits : size ≡ suc (size - 1) = omega only (is, segment-long version c text) in
+        read-one size version whole tail are short
+        ∙ ap (λ n. prepend whole (read_from n version tail)) some-bits
+        ∙ ap (prepend whole) (ends (size - 1))
+        ∙ ap some (append-nil whole)
+
+length-filler : (count now then : ℕ) → length (filler count now then) ≡ count
+length-filler zero now then = refl
+length-filler (suc count) now then = ap suc (length-filler count then now)
+
+zeros-allowed : (size room whole : ℕ) → size + room ≡ 8 * whole → size + zeros size room ≤ 8 * whole
+unfolding zeros
+zeros-allowed size room whole is = go (ltb room 4) refl
+  where
+    go : (short : Bool)
+        → ltb room 4 ≡ short
+        → size + cond short room (4 + (8 - (size + 4) % 8) % 8) ≤ 8 * whole
+    go true _ = omega only is
+    go false long = let least : 4 ≤ room = grind only long in omega only (is, least)
+
+-- The codewords fill the code.
+pub length-write : (version : ℕ) (level : Level) (text : List ℕ)
+    → fits version level text ≡ true
+    → length (write version level text) ≡ capacity version level
+unfolding zeros
+length-write version level text fit =
+    let parts =
+      both (leb (length (segment version text)) (capacity version level * 8))
+        (ltb (length text) (2 ^ length_bits (mode_of text) version)) fit in
+    let enough : length (segment version text) ≤ capacity version level * 8 = grind only parts.0 in
+    let whole = capacity version level in
+    let stream = segment version text in
+    let size = length stream in
+    let room = whole * 8 - size in
+    let closed = close room stream in
+    let is : size + room ≡ 8 * whole = omega only enough in
+    let long : length closed ≡ size + zeros size room =
+      length-append stream (replicate (zeros size room) false)
+      ∙ ap (λ n. size + n) (length-replicate (zeros size room) false) in
+    let count = (size + zeros size room) / 8 in
+    let eights : length closed ≡ 8 * count = omega only (long, even size room whole is) in
+    let packed = length-bytes count closed eights in
+    let rest = whole - length (bytes_of closed) in
+    omega only (length-append (bytes_of closed) (filler rest 236 17), length-filler rest 236 17,
+      packed, zeros-allowed size room whole is)
+
+smallest-from-fits : (tries version : ℕ) (level : Level) (text : List ℕ) (found : ℕ)
+    → smallest_from tries version level text ≡ some found
+    → fits found level text ≡ true
+smallest-from-fits zero version level text found is = absurd cc
+smallest-from-fits (suc tries) version level text found is =
+    go (smallest-from-fits tries (suc version) level text found) (fits version level text) refl is
+  where
+    go :
+        (smallest_from tries (suc version) level text ≡ some found → fits found level text ≡ true)
+        → (here : Bool) → fits version level text ≡ here
+        → cond here (some version) (smallest_from tries (suc version) level text) ≡ some found
+        → fits found level text ≡ true
+    go further true fit is =
+        let same : version ≡ found = grind only is in ap (λ v. fits v level text) (sym same) ∙ fit
+    go further false _ is = further is
+
+-- So whatever version is chosen, a reader gets the text back.
+pub read-smallest : (level : Level) (text : List ℕ) (version : ℕ)
+    → AreBytes text
+    → smallest level text ≡ some version
+    → read version (write version level text) ≡ some text
+read-smallest level text version are is =
+    read-write version level text are (smallest-from-fits 40 1 level text version is)

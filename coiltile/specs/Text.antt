@@ -1,0 +1,110 @@
+-- The three ways to write text that are in use. Each text gets the shortest that can write all of it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from Rattle.coiltile.specs.Bits use bits, bits_of, number
+from native.Bool use eqb, leb, ltb
+from native.List use get_or
+from std.Bool use Bool, cond, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+pub data Mode : Type 0 where
+  digits : Mode
+  symbols : Mode
+  bytes : Mode
+
+abbrev pub is_digit : ℕ → Bool
+is_digit c = leb 48 c && ltb c 58
+
+-- The 45 symbols are 0 to 9, A to Z, the space, and $%*+-./: in this order.
+abbrev pub punctuation : List ℕ
+punctuation = [ 32, 36, 37, 42, 43, 45, 46, 47, 58 ]
+
+abbrev pub symbol : ℕ → ℕ
+symbol n = cond (ltb n 10) (n + 48) (cond (ltb n 36) (n + 55) (get_or punctuation (n - 36) 0))
+
+abbrev pub find : (at : ℕ) → List ℕ → (c : ℕ) → Option ℕ
+find _ [] _ = none
+find at (first ∷ rest) c = cond (eqb c first) (some at) (find (suc at) rest c)
+
+abbrev pub symbol_value : ℕ → Option ℕ
+symbol_value c =
+    cond (is_digit c) (some (c - 48))
+      (cond (leb 65 c && ltb c 91) (some (c - 55)) (find 36 punctuation c))
+
+abbrev pub value_or_0 : Option ℕ → ℕ
+value_or_0 none = 0
+value_or_0 (some value) = value
+
+abbrev pub is_symbol : ℕ → Bool
+is_symbol c = eqb (symbol (value_or_0 (symbol_value c))) c
+
+abbrev pub all : (ℕ → Bool) → List ℕ → Bool
+all _ [] = true
+all test (c ∷ rest) = test c && all test rest
+
+abbrev pub mode_of : List ℕ → Mode
+mode_of text = cond (all is_digit text) digits (cond (all is_symbol text) symbols bytes)
+
+-- Three digits take 10 bits, two take 7, and one takes 4.
+abbrev pub digit_bits : List ℕ → List Bool
+digit_bits [] = []
+digit_bits [ a ] = bits 4 (a - 48)
+digit_bits [ a, b ] = bits 7 ((a - 48) * 10 + (b - 48))
+digit_bits (a ∷ b ∷ c ∷ rest) =
+    bits 10 ((a - 48) * 100 + (b - 48) * 10 + (c - 48)) ++ digit_bits rest
+
+-- Two symbols take 11 bits, and one takes 6.
+abbrev pub symbol_bits : List ℕ → List Bool
+symbol_bits [] = []
+symbol_bits [ a ] = bits 6 (value_or_0 (symbol_value a))
+symbol_bits (a ∷ b ∷ rest) =
+    bits 11 (value_or_0 (symbol_value a) * 45 + value_or_0 (symbol_value b)) ++ symbol_bits rest
+
+abbrev pub body : Mode → List ℕ → List Bool
+body digits = digit_bits
+body symbols = symbol_bits
+body bytes = bits_of
+
+-- Reading gives the text and what is left. Numbers that no writer makes are refused.
+
+abbrev pub Reading : Type 0
+Reading = Option (List ℕ × List Bool)
+
+abbrev pub onto : (front : List ℕ) → Reading → Reading
+onto _ none = none
+onto front (some (text, rest)) = some (front ++ text, rest)
+
+-- Goes on if the number is below that limit.
+abbrev pub below : (limit : ℕ) (front : ℕ → List ℕ) (further : List Bool → Reading)
+    → Option (ℕ × List Bool)
+    → Reading
+below _ _ _ none = none
+below limit front further (some (n, rest)) = cond (ltb n limit) (onto (front n) (further rest)) none
+
+abbrev pub end : List Bool → Reading
+end rest = some ([], rest)
+
+abbrev pub read_digits : (count : ℕ) → List Bool → Reading
+read_digits zero from = end from
+read_digits (suc zero) from = below 10 (λ n. [ n + 48 ]) end (number 4 from)
+read_digits (suc (suc zero)) from =
+    below 100 (λ n. [ n / 10 + 48, n % 10 + 48 ]) end (number 7 from)
+read_digits (suc (suc (suc count))) from =
+    below 1000 (λ n. [ n / 100 + 48, n / 10 % 10 + 48, n % 10 + 48 ]) (read_digits count)
+      (number 10 from)
+
+abbrev pub read_symbols : (count : ℕ) → List Bool → Reading
+read_symbols zero from = end from
+read_symbols (suc zero) from = below 45 (λ n. [ symbol n ]) end (number 6 from)
+read_symbols (suc (suc count)) from =
+    below 2025 (λ n. [ symbol (n / 45), symbol (n % 45) ]) (read_symbols count) (number 11 from)
+
+abbrev pub read_bytes : (count : ℕ) → List Bool → Reading
+read_bytes zero from = end from
+read_bytes (suc count) from = below 256 (λ n. [ n ]) (read_bytes count) (number 8 from)
+
+abbrev pub read_body : Mode → (count : ℕ) → List Bool → Reading
+read_body digits = read_digits
+read_body symbols = read_symbols
+read_body bytes = read_bytes
