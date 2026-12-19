@@ -68,7 +68,7 @@ The main theorem is [`scan-picture`](coiltile/proofs/ScanLaws.antt). The parity 
 
 ## Using it
 
-Rattle has no package registry. Copy the folders `coiltile/` and `coilmend/` to your own Bazel workspace, and add `//coiltile` to the `deps` of your crate. The build then checks the proofs on your side too.
+Rattle itself has no package registry. Copy the folders `coiltile/` and `coilmend/` to your own Bazel workspace, and add `//coiltile` to the `deps` of your crate. The build then checks the proofs on your side too.
 
 ## Building
 
