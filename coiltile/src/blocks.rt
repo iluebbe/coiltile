@@ -1,0 +1,60 @@
+//! The data in blocks, each with its parity.
+
+use crate::version::{Level, block_count, capacity, parity_length};
+use coilmend::code;
+
+ghost { use Rattle.coiltile.specs.Blocks as twin };
+ghost { from native.List use drop };
+ghost { from std.List use map };
+
+/// All bytes of a code in their order: the data of all blocks, and then the parity of all blocks.
+pub fn arrange(version: u8, level: Level, data: &[u8]) -> Vec<u8>
+    requires { 0 < version × version < 41 }
+    ensures { result ≡ twin.arrange version level data.now }
+{
+    let count = block_count(version, level) as usize;
+    let size = capacity(version, level);
+    let short = size / count;
+    let long_count = size % count;
+    let parity_count = parity_length(version, level);
+
+    let generator = code::generator(parity_count);
+    let mut blocks = Vec::new();
+    let mut checks = Vec::new();
+    let mut left = data;
+    let mut i = 0;
+    'blocks: while i < count {
+        let length = if i < count - long_count { short } else { short + 1 };
+        let (block, rest) = left.split_at(if length < left.len() { length } else { left.len() });
+        checks.push(code::remainder(block, &generator));
+        blocks.push(block.to_vec());
+        left = rest;
+        i += 1;
+    }
+
+    let mut all = Vec::new();
+    weave(&mut all, short + 1, &blocks);
+    weave(&mut all, parity_count as usize, &checks);
+    all
+}
+
+/// The first byte of every block, then the second of every block, and so on.
+fn weave(all: &mut Vec<u8>, rounds: usize, blocks: &[Vec<u8>])
+    ensures { all.new ≡ all.old ++ twin.weave rounds blocks.now }
+{
+    let mut round = 0;
+    'rounds: while round < rounds {
+        push_round(all, round, blocks);
+        round += 1;
+    }
+}
+
+fn push_round(all: &mut Vec<u8>, round: usize, blocks: &[Vec<u8>])
+    ensures { all.new ≡ all.old ++ twin.firsts (map (drop round) blocks.now) }
+{
+    for block in blocks {
+        if round < block.len() {
+            all.push(block[round]);
+        }
+    }
+}

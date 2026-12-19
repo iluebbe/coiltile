@@ -1,10 +1,11 @@
 -- A reader gets back the data from the blocks, and so the text.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.coilmend.crate.proofs.CodeLaws use append-bytes, length-parity, parity-valid
-from Rattle.coilmend.crate.proofs.GapsLaws use true-of-codeword
 from Rattle.coilmend.specs.Bytes use AreBytes
 from Rattle.coilmend.specs.Code use parity
+from Rattle.coilmend.specs.Lemmas.Code use
+    append-bytes, length-parity, parity-bytes, parity-valid, true-of-codeword
+from Rattle.coiltile.crate.proofs.EachLaws use all, all-holds, each-version
 from Rattle.coiltile.crate.proofs.StreamLaws use length-write, read-write, smallest-from-fits
 from Rattle.coiltile.specs.Bits use bytes_of, next, pack
 from Rattle.coiltile.specs.Blocks use
@@ -13,8 +14,8 @@ from Rattle.coiltile.specs.Blocks use
     weave
 from Rattle.coiltile.specs.Stream use close, filler, fits, segment, smallest, smallest_from, write
 from Rattle.coiltile.specs.Version use
-    Level, block_count, capacity, high, low, medium, parity_length, quartile
-from native.Bool use ltb
+    Level, block_count, capacity, codewords, high, low, medium, parity_length, quartile
+from native.Bool use leb, ltb
 from native.List use
     drop, length, length-append, length-drop, length-replicate, length-take_of_le, replicate, take,
     take-append-drop
@@ -331,15 +332,6 @@ write-bytes version level text =
 
 -- Every version has blocks.
 
-all : (n : ℕ) → (ℕ → Bool) → Bool
-all zero _ = true
-all (suc n) test = test n && all n test
-
-all-holds : (n : ℕ) (test : ℕ → Bool) → all n test ≡ true → (i : ℕ) → i < n → test i ≡ true
-unfolding all
-all-holds zero test holds i small = absurd omega
-all-holds (suc n) test holds i small = grind (all-holds n test)
-
 some-blocks : (version : ℕ) (level : Level) → version < 41 → 0 < block_count version level
 unfolding all
 some-blocks version low small =
@@ -387,3 +379,92 @@ pub decode-smallest : (level : Level) (text : List ℕ) (version : ℕ)
 decode-smallest level text version are is =
     decode-encode version level text (smallest-from-small 40 1 level text version omega is) are
       (smallest-from-fits 40 1 level text version is)
+
+-- All codewords are bytes, and as many as the version has.
+
+parity-fits : (version : ℕ) → Level → Bool
+parity-fits version level =
+    leb (parity_length version level * block_count version level) (codewords version)
+
+enough : (version : ℕ) (level : Level)
+    → 0 < version
+    → version < 41
+    → parity_length version level * block_count version level ≤ codewords version
+unfolding all parity-fits
+enough version low some-version small =
+    grind only (each-version (λ v. parity-fits v low) refl version some-version small)
+enough version medium some-version small =
+    grind only (each-version (λ v. parity-fits v medium) refl version some-version small)
+enough version quartile some-version small =
+    grind only (each-version (λ v. parity-fits v quartile) refl version some-version small)
+enough version high some-version small =
+    grind only (each-version (λ v. parity-fits v high) refl version some-version small)
+
+pub length-encode : (version : ℕ) (level : Level) (text : List ℕ)
+    → 0 < version
+    → version < 41
+    → fits version level text ≡ true
+    → length (encode version level text) ≡ codewords version
+length-encode version level text some-version small fit =
+    let message = write version level text in
+    let some-blocks = some-blocks version level small in
+    let sizes = data_lengths version level in
+    let rounds = suc (short_length version level) in
+    let count = parity_length version level in
+    let blocks = split sizes message in
+    let checks = map (parity count) blocks in
+    let long : length message ≡ capacity version level = length-write version level text fit in
+    let sum : total sizes ≡ length message = total-data version level some-blocks ∙ sym long in
+    let same : lengths blocks ≡ sizes = lengths-split sizes message (omega only sum) in
+    let within : Within rounds (lengths blocks) =
+      subst (Within rounds) (sym same) (within-data version level) in
+    let same-checks : lengths checks ≡ parity_lengths version level =
+      lengths-parity count blocks
+      ∙ ap (λ n. replicate n count)
+          (length-split sizes message ∙ length-data version level some-blocks) in
+    let within-checks : Within count (lengths checks) =
+      subst (Within count) (sym same-checks)
+        (within-replicate count (block_count version level) count omega) in
+    let front : length (weave rounds blocks) ≡ capacity version level =
+      length-weave rounds blocks within ∙ ap total same ∙ total-data version level some-blocks in
+    let back : length (weave count checks) ≡ block_count version level * count =
+      length-weave count checks within-checks
+      ∙ ap total same-checks
+      ∙ total-replicate (block_count version level) count in
+    let turned : block_count version level * count ≡ count * block_count version level = grind in
+    omega only (length-append (weave rounds blocks) (weave count checks), front, back, turned,
+      enough version level some-version small)
+
+firsts-bytes : (blocks : List (List ℕ)) → Each blocks → AreBytes (firsts blocks)
+firsts-bytes [] _ = record {}
+firsts-bytes ([] ∷ blocks) are = firsts-bytes blocks are.1
+firsts-bytes ((_ ∷ _) ∷ blocks) are = (are.0.0, firsts-bytes blocks are.1)
+
+others-bytes : (blocks : List (List ℕ)) → Each blocks → Each (others blocks)
+others-bytes [] _ = record {}
+others-bytes ([] ∷ blocks) are = (record {}, others-bytes blocks are.1)
+others-bytes ((_ ∷ _) ∷ blocks) are = (are.0.1, others-bytes blocks are.1)
+
+weave-bytes : (rounds : ℕ) (blocks : List (List ℕ)) → Each blocks → AreBytes (weave rounds blocks)
+weave-bytes zero blocks _ = record {}
+weave-bytes (suc rounds) blocks are =
+    append-bytes (firsts blocks) (weave rounds (others blocks)) (firsts-bytes blocks are)
+      (weave-bytes rounds (others blocks) (others-bytes blocks are))
+
+checks-bytes : (count : ℕ) (blocks : List (List ℕ)) → Each blocks → Each (map (parity count) blocks)
+checks-bytes count [] _ = record {}
+checks-bytes count (block ∷ blocks) are =
+    (parity-bytes count block are.0, checks-bytes count blocks are.1)
+
+pub encode-bytes :
+    (version : ℕ) (level : Level) (text : List ℕ) → AreBytes (encode version level text)
+encode-bytes version level text =
+    let blocks = split (data_lengths version level) (write version level text) in
+    let count = parity_length version level in
+    let are =
+      split-bytes (data_lengths version level) (write version level text)
+        (write-bytes version level text) in
+    append-bytes (weave (suc (short_length version level)) blocks)
+      (weave count (map (parity count) blocks))
+      (weave-bytes (suc (short_length version level)) blocks are)
+      (weave-bytes count (map (parity count) blocks) (checks-bytes count blocks are))

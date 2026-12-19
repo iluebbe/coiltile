@@ -1,0 +1,297 @@
+//! Where everything is in a QR code.
+
+use crate::bits::push_bytes;
+use crate::version::Level;
+
+ghost { use Rattle.coiltile.specs.Picture as twin };
+ghost { from native.List use length };
+
+/// How many modules there are on a side.
+pub fn side(version: u8) -> usize
+    ensures { result ≡ twin.side version }
+{
+    4 * version as usize + 17
+}
+
+/// What a module is for. `Format` and `Version` have the number of their bit, the lowest first.
+#[derive(Clone, Copy)]
+pub enum Part {
+    Free,
+    Always(bool),
+    Format(usize),
+    Version(usize),
+}
+
+fn distance(a: usize, b: usize) -> usize
+    ensures { result ≡ twin.distance a b }
+{
+    if a < b { b - a } else { a - b }
+}
+
+fn larger(a: usize, b: usize) -> usize
+    ensures { result ≡ twin.larger a b }
+{
+    if a < b { b } else { a }
+}
+
+fn smaller(a: usize, b: usize) -> usize
+    ensures { result ≡ twin.smaller a b }
+{
+    if a < b { a } else { b }
+}
+
+/// Whether a module is in one of the three corners that have a finder pattern.
+fn in_corner(near: usize, far: usize, version: u8, x: usize, y: usize) -> bool
+    requires { far < 17 }
+    ensures { result ≡ twin.in_corner near far version x y }
+{
+    let edge = side(version) - far;
+    x < near && (y < near || y >= edge) || x >= edge && y < near
+}
+
+fn finder_distance(version: u8, a: usize) -> usize
+    ensures { result ≡ twin.finder_distance version a }
+{
+    if a < 8 { distance(a, 3) } else { distance(a, side(version) - 4) }
+}
+
+fn finder(ring: usize) -> Part
+    ensures { result ≡ twin.finder ring }
+{
+    Part::Always(ring != 2 && ring != 4)
+}
+
+/// How far it is to the nearest center of an alignment pattern.
+fn nearest(version: u8, a: usize) -> usize
+    ensures { result ≡ twin.nearest version a }
+{
+    let alignments = version as usize / 7 + 2;
+    let step = (version as usize * 8 + alignments * 3 + 5) / (alignments * 4 - 4) * 2;
+    nearest_from(alignments - 1, side(version) - 7, step, a)
+}
+
+fn nearest_from(count: usize, center: usize, step: usize, a: usize) -> usize
+    ensures { result ≡ twin.nearest_from count center step a }
+{
+    if count == 0 {
+        return distance(a, 6);
+    }
+    let next = if center < step { 0 } else { center - step };
+    smaller(distance(a, center), nearest_from(count - 1, next, step, a))
+}
+
+fn alignment(version: u8, x: usize, y: usize) -> Part
+    ensures { result ≡ twin.alignment version x y }
+{
+    let ring = larger(nearest(version, x), nearest(version, y));
+    if version > 1 && ring < 3 && !in_corner(10, 10, version, x, y) { Part::Always(ring != 1) } else { Part::Free }
+}
+
+fn format_down(version: u8, y: usize) -> Part
+    requires { y < twin.side version }
+    ensures { result ≡ twin.format_down version y }
+{
+    if y < 6 {
+        Part::Format(y)
+    } else if y < 9 {
+        Part::Format(y - 1)
+    } else if y == side(version) - 8 {
+        Part::Always(true)
+    } else {
+        Part::Format(if y + 15 < side(version) { 0 } else { y + 15 - side(version) })
+    }
+}
+
+fn format_across(version: u8, x: usize) -> Part
+    requires { x < twin.side version }
+    ensures { result ≡ twin.format_across version x }
+{
+    if x < 6 {
+        Part::Format(14 - x)
+    } else if x < 8 {
+        Part::Format(8)
+    } else {
+        Part::Format(side(version) - 1 - x)
+    }
+}
+
+/// Whether the modules that say the version are there.
+fn version_block(version: u8, along: usize, across: usize) -> bool
+    ensures { result ≡ twin.version_block version along across }
+{
+    version > 6 && along >= side(version) - 11 && along < side(version) - 8 && across < 6
+}
+
+fn part(version: u8, x: usize, y: usize) -> Part
+    requires { x < twin.side version × y < twin.side version }
+    ensures { result ≡ twin.part version x y }
+{
+    let side = side(version);
+    if in_corner(8, 8, version, x, y) {
+        finder(larger(finder_distance(version, x), finder_distance(version, y)))
+    } else if x == 6 || y == 6 {
+        Part::Always((x + y) % 2 == 0)
+    } else if x == 8 && in_corner(9, 8, version, x, y) {
+        format_down(version, y)
+    } else if y == 8 && in_corner(9, 8, version, x, y) {
+        format_across(version, x)
+    } else if version_block(version, x, y) {
+        Part::Version(x + 11 - side + 3 * y)
+    } else if version_block(version, y, x) {
+        Part::Version(y + 11 - side + 3 * x)
+    } else {
+        alignment(version, x, y)
+    }
+}
+
+/// The remainder of a polynomial over bits, after that many more zeros. Its highest bit is the one with that number.
+fn checked(zeros: u8, highest: u8, divisor: u32, above: u32) -> u32
+    requires highest { highest < 16 }
+    requires divisor { 2 ^ highest * 2 ≤ divisor × divisor < 2 ^ highest * 4 }
+    requires above { above < 2 ^ highest * 2 }
+    ensures value { result ≡ twin.checked zeros (2 ^ highest) divisor above }
+    ensures small { result < 2 ^ highest * 2 }
+{
+    if zeros == 0 {
+        return above;
+    }
+    checked(zeros - 1, highest, divisor, above * 2 ^ (above >> highest) * divisor)
+}
+
+/// The 15 bits that say the level and the mask.
+fn format_number(level: Level, mask: u8) -> u32
+    requires { mask < 8 }
+    ensures { result ≡ twin.format_number level mask }
+{
+    let number = match level {
+        Level::Low => 1,
+        Level::Medium => 0,
+        Level::Quartile => 3,
+        Level::High => 2,
+    };
+    let said = number * 8 + mask as u32;
+    said * 1024 + checked(10, 9, 1335, said) ^ 21522
+}
+
+/// The 18 bits that say the version.
+fn version_number(version: u8) -> u32
+    ensures { result ≡ twin.version_number version }
+{
+    version as u32 * 4096 + checked(12, 11, 7973, version as u32)
+}
+
+fn bit_of(number: u32, bit: usize) -> bool
+    ensures { result ≡ twin.bit_of number bit }
+{
+    let mut left = number;
+    let mut i = 0;
+    'bits: while i < bit {
+        left /= 2;
+        i += 1;
+    }
+    left % 2 == 1
+}
+
+/// Whether a mask turns a module around.
+fn flips(mask: u8, x: usize, y: usize) -> bool
+    requires { x < 65536 × y < 65536 }
+    ensures { result ≡ twin.flips mask x y }
+{
+    match mask {
+        0 => (x + y) % 2 == 0,
+        1 => y % 2 == 0,
+        2 => x % 3 == 0,
+        3 => (x + y) % 3 == 0,
+        4 => (x / 3 + y / 2) % 2 == 0,
+        5 => x * y % 2 + x * y % 3 == 0,
+        6 => (x * y % 2 + x * y % 3) % 2 == 0,
+        _ => ((x + y) % 2 + x * y % 3) % 2 == 0,
+    }
+}
+
+/// All modules but those of the codewords, which stay light.
+fn patterns(version: u8, level: Level, mask: u8) -> Vec<bool>
+    requires { mask < 8 }
+    ensures { result ≡ twin.patterns version level mask }
+{
+    let format = format_number(level, mask);
+    let version_bits = version_number(version);
+    let wide = side(version);
+    let mut modules = Vec::new();
+    let mut y = 0;
+    'rows: while y < wide {
+        let mut x = 0;
+        'columns: while x < wide {
+            let is_dark = match part(version, x, y) {
+                Part::Free => false,
+                Part::Always(is_dark) => is_dark,
+                Part::Format(bit) => bit_of(format, bit),
+                Part::Version(bit) => bit_of(version_bits, bit),
+            };
+            modules.push(is_dark);
+            x += 1;
+        }
+        y += 1;
+    }
+    modules
+}
+
+/// The places that codewords go through, in pairs of columns from the right.
+fn path(version: u8) -> Vec<(usize, usize)>
+    ensures { result ≡ twin.path version }
+{
+    let mut places = Vec::new();
+    let mut count = 2 * version as usize + 8;
+    'strips: while count > 0 {
+        count -= 1;
+        let right = if count < 3 { count * 2 + 1 } else { count * 2 + 2 };
+        push_strip(&mut places, side(version), right, count % 2 == 1);
+    }
+    places
+}
+
+fn push_strip(places: &mut Vec<(usize, usize)>, wide: usize, right: usize, is_up: bool)
+    requires { 0 < right }
+    ensures { places.new ≡ places.old ++ twin.strip wide wide right is_up }
+{
+    let mut count = wide;
+    'rows: while count > 0 {
+        count -= 1;
+        let y = if is_up { count } else { wide - 1 - count };
+        places.push((right, y));
+        places.push((right - 1, y));
+    }
+}
+
+/// Puts the bits in their places, and zeros once there are no more.
+fn draw(modules: &mut Vec<bool>, version: u8, mask: u8, bits: &[bool])
+    requires { length modules.old ≡ twin.side version * twin.side version }
+    ensures { modules.new ≡ twin.draw version mask (twin.path version) bits.now modules.old }
+{
+    let places = path(version);
+    let mut left = bits;
+    for &(x, y) in &places {
+        if let Part::Free = part(version, x, y) {
+            let bit = match left {
+                [bit, rest @ ..] => {
+                    left = rest;
+                    *bit
+                }
+                [] => false,
+            };
+            modules[y * side(version) + x] = if flips(mask, x, y) { !bit } else { bit };
+        }
+    }
+}
+
+/// All modules, row by row.
+pub fn picture(version: u8, level: Level, mask: u8, codewords: &[u8]) -> Vec<bool>
+    requires { mask < 8 }
+    ensures { result ≡ twin.picture version level mask codewords.now }
+{
+    let mut bits = Vec::new();
+    push_bytes(&mut bits, codewords);
+    let mut modules = patterns(version, level, mask);
+    draw(&mut modules, version, mask, &bits);
+    modules
+}

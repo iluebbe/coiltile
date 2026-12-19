@@ -1,0 +1,12 @@
+# The second opinion of tests/differential.py. Nothing in coiltile depends on it.
+[package]
+name = "qr-oracle"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+qrcodegen = "=1.8.0"
+rqrr = { version = "=0.11.0", default-features = false }
+
+[workspace]

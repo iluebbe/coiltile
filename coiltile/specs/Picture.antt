@@ -1,0 +1,183 @@
+-- Where everything is in a QR code. A module is in column `x` and row `y`, counted from 0 in the upper left.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.coiltile.specs.Bits use bits_of
+from Rattle.coiltile.specs.Version use Level, alignments, high, low, medium, quartile
+pub from Rattle.coiltile.types use Always, Format, Free, Version, picture-Part as Part
+from native.Bool use eqb, leb, ltb
+from native.List use drop, set
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub side : (version : ℕ) → ℕ
+side version = 4 * version + 17
+
+abbrev pub distance : ℕ → ℕ → ℕ
+distance a b = (a - b) + (b - a)
+
+abbrev pub larger : ℕ → ℕ → ℕ
+larger a b = cond (ltb a b) b a
+
+abbrev pub smaller : ℕ → ℕ → ℕ
+smaller a b = cond (ltb a b) a b
+
+-- Whether a module is in one of the three corners that have a finder pattern. They take `near` modules from the left
+-- or the top, and `far` from the right or the bottom.
+abbrev pub in_corner : (near far version x y : ℕ) → Bool
+in_corner near far version x y =
+    (ltb x near && (ltb y near || leb (side version - far) y))
+    || (leb (side version - far) x && ltb y near)
+
+-- Squares around a center, which is three modules away from the edges.
+abbrev pub finder_distance : (version a : ℕ) → ℕ
+finder_distance version a = cond (ltb a 8) (distance a 3) (distance a (side version - 4))
+
+abbrev pub finder : (ring : ℕ) → Part
+finder ring = Always (not (eqb ring 2 || eqb ring 4))
+
+-- The centers of the alignment patterns, in columns and rows alike: 6, and then evenly spaced from the last one back.
+abbrev pub alignment_step : (version : ℕ) → ℕ
+alignment_step version =
+    (version * 8 + alignments version * 3 + 5) / (alignments version * 4 - 4) * 2
+
+abbrev pub nearest_from : (count center step a : ℕ) → ℕ
+nearest_from zero _ _ a = distance a 6
+nearest_from (suc count) center step a =
+    smaller (distance a center) (nearest_from count (center - step) step a)
+
+-- How far it is to the nearest center.
+abbrev pub nearest : (version a : ℕ) → ℕ
+nearest version a =
+    nearest_from (alignments version - 1) (side version - 7) (alignment_step version) a
+
+abbrev pub alignment : (version x y : ℕ) → Part
+alignment version x y =
+    let ring = larger (nearest version x) (nearest version y) in
+    cond (ltb 1 version && ltb ring 3 && not (in_corner 10 10 version x y))
+      (Always (not (eqb ring 1))) Free
+
+-- The first copy goes around the upper left corner, and the second is split between the other two.
+abbrev pub format_down : (version y : ℕ) → Part
+format_down version y = cond (ltb y 6) (Format y) (
+    cond (ltb y 9) (Format (y - 1))
+      (cond (eqb y (side version - 8)) (Always true) (Format (y + 15 - side version))))
+
+abbrev pub format_across : (version x : ℕ) → Part
+format_across version x =
+    cond (ltb x 6) (Format (14 - x)) (cond (ltb x 8) (Format 8) (Format (side version - 1 - x)))
+
+-- Both copies are next to a corner, and one is the other with rows and columns swapped.
+abbrev pub version_block : (version along across : ℕ) → Bool
+version_block version along across =
+    ltb 6 version && leb (side version - 11) along && ltb along (side version - 8) && ltb across 6
+
+abbrev pub part : (version x y : ℕ) → Part
+part version x y =
+    cond (in_corner 8 8 version x y)
+      (finder (larger (finder_distance version x) (finder_distance version y)))
+      (cond (eqb x 6 || eqb y 6) (Always (eqb ((x + y) % 2) 0)) (
+        cond (eqb x 8 && in_corner 9 8 version x y) (format_down version y) (
+          cond (eqb y 8 && in_corner 9 8 version x y) (format_across version x) (
+            cond (version_block version x y) (Version (x + 11 - side version + 3 * y)) (
+              cond (version_block version y x) (Version (y + 11 - side version + 3 * x))
+                (alignment version x y))))))
+
+abbrev pub is_free : Part → Bool
+is_free Free = true
+is_free (Always _) = false
+is_free (Format _) = false
+is_free (Version _) = false
+
+-- ---- What says the level, the mask and the version
+
+-- The remainder of a polynomial over bits, after that many more zeros. Its highest bit is the one of `top`.
+abbrev pub checked : (zeros top divisor above : ℕ) → ℕ
+checked zero _ _ above = above
+checked (suc zeros) top divisor above =
+    checked zeros top divisor (bit_xor (above * 2) (above / top * divisor))
+
+abbrev pub level_number : Level → ℕ
+level_number low = 1
+level_number medium = 0
+level_number quartile = 3
+level_number high = 2
+
+abbrev pub format_number : Level → (mask : ℕ) → ℕ
+format_number level mask =
+    let said = level_number level * 8 + mask in
+    bit_xor (said * 1024 + checked 10 512 1335 said) 21522
+
+abbrev pub version_number : (version : ℕ) → ℕ
+version_number version = version * 4096 + checked 12 2048 7973 version
+
+abbrev pub bit_of : (number bit : ℕ) → Bool
+bit_of number bit = eqb (number / 2 ^ bit % 2) 1
+
+-- ---- The picture
+
+abbrev pub shade : (version : ℕ) → Level → (mask : ℕ) → Part → Bool
+shade _ _ _ Free = false
+shade _ _ _ (Always is_dark) = is_dark
+shade _ level mask (Format bit) = bit_of (format_number level mask) bit
+shade version _ _ (Version bit) = bit_of (version_number version) bit
+
+-- Which modules a mask turns around, so that a code has no large areas of one color.
+abbrev pub flips : (mask x y : ℕ) → Bool
+flips mask x y = cond (eqb mask 0) (eqb ((x + y) % 2) 0) (
+    cond (eqb mask 1) (eqb (y % 2) 0) (
+      cond (eqb mask 2) (eqb (x % 3) 0) (
+        cond (eqb mask 3) (eqb ((x + y) % 3) 0) (
+          cond (eqb mask 4) (eqb ((x / 3 + y / 2) % 2) 0) (
+            cond (eqb mask 5) (eqb (x * y % 2 + x * y % 3) 0) (
+              cond (eqb mask 6) (eqb ((x * y % 2 + x * y % 3) % 2) 0)
+                (eqb (((x + y) % 2 + x * y % 3) % 2) 0)))))))
+
+-- All modules, row by row.
+abbrev pub row : (count x : ℕ) → (ℕ → Bool) → List Bool
+row zero _ _ = []
+row (suc count) x shades = shades x ∷ row count (suc x) shades
+
+abbrev pub rows : (count wide y : ℕ) → (ℕ → ℕ → Bool) → List Bool
+rows zero _ _ _ = []
+rows (suc count) wide y shades = row wide 0 (λ x. shades x y) ++ rows count wide (suc y) shades
+
+abbrev pub patterns : (version : ℕ) → Level → (mask : ℕ) → List Bool
+patterns version level mask =
+    rows (side version) (side version) 0 λ x y. shade version level mask (part version x y)
+
+-- The codewords go through pairs of columns, from the right, up and down in turns. Column 6 is left out.
+
+abbrev pub strip : (count wide right : ℕ) (is_up : Bool) → List (ℕ × ℕ)
+strip zero _ _ _ = []
+strip (suc count) wide right is_up =
+    let y = cond is_up count (wide - 1 - count) in
+    (right, y) ∷ (right - 1, y) ∷ strip count wide right is_up
+
+abbrev pub strips : (count wide : ℕ) → List (ℕ × ℕ)
+strips zero _ = []
+strips (suc count) wide =
+    strip wide wide (cond (ltb count 3) (count * 2 + 1) (count * 2 + 2)) (eqb (count % 2) 1)
+    ++ strips count wide
+
+abbrev pub path : (version : ℕ) → List (ℕ × ℕ)
+path version = strips (2 * version + 8) (side version)
+
+abbrev pub first : List Bool → Bool
+first [] = false
+first (bit ∷ _) = bit
+
+abbrev pub turned : (is_flipped : Bool) → Bool → Bool
+turned is_flipped bit = cond is_flipped (not bit) bit
+
+-- Each free module gets the next bit. Up to seven are left at the end, which get a zero.
+abbrev pub draw : (version mask : ℕ) → List (ℕ × ℕ) → List Bool → List Bool → List Bool
+draw _ _ [] _ modules = modules
+draw version mask ((x, y) ∷ places) bits modules =
+    cond (is_free (part version x y))
+      (draw version mask places (drop 1 bits)
+        (set modules (y * side version + x) (turned (flips mask x y) (first bits))))
+      (draw version mask places bits modules)
+
+abbrev pub picture : (version : ℕ) → Level → (mask : ℕ) (codewords : List ℕ) → List Bool
+picture version level mask codewords =
+    draw version mask (path version) (bits_of codewords) (patterns version level mask)

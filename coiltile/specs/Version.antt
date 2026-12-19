@@ -1,17 +1,12 @@
 -- How much a QR code holds. There are versions 1 to 40, each with four modules more on a side than the last.
 
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+pub from Rattle.coiltile.types use
+    High as high, Low as low, Medium as medium, Quartile as quartile, version-Level as Level
 from native.Bool use ltb
 from native.List use get_or
 from std.Bool use cond
 from std.List use List, [], ◌∷◌
-
--- How much damage a code survives: about 7, 15, 25 and 30 percent.
-pub data Level : Type 0 where
-  low : Level
-  medium : Level
-  quartile : Level
-  high : Level
 
 -- The alignment patterns on a side, which version 1 doesn't have.
 abbrev pub alignments : (version : ℕ) → ℕ

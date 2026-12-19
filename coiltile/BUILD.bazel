@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "coiltile",
+    deps = [
+        "//coilmend",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "coiltile_test",
+    size = "small",
+    crate = ":coiltile",
+)

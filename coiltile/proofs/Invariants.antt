@@ -1,0 +1,186 @@
+-- What holds in each round of the loops. Most say that what is done and what is left to do give all of it.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilmend.specs.Code use parity
+from Rattle.coiltile.crate.proofs.PathLaws use Each, Inside
+from Rattle.coiltile.specs.Bits use bits_of, bytes_of
+from Rattle.coiltile.specs.Blocks use data_lengths, firsts, split, weave
+from Rattle.coiltile.specs.Picture use
+    draw, part, path, patterns, picture, row, rows, shade, side, strip, strips
+from Rattle.coiltile.specs.Stream use fill, filler, smallest, smallest_from
+from Rattle.coiltile.specs.Text use all, digit_bits, is_digit, is_symbol, symbol_bits
+use Rattle.coiltile.crate.given {𝓁} as given
+from native.List use drop, length, replicate
+from std.Bool use Bool, false
+from std.List use map, ◌++◌
+from std.Path use ◌≡◌
+
+-- ---- Text
+
+abbrev pub bits-push_bits-size : given.bits-push_bits-size-type
+bits-push_bits-size _ count _ = count
+
+abbrev pub bits-push_bytes : given.bits-push_bytes-given
+bits-push_bytes = record {
+  loop-byte =
+      λ now. now.bits.old ++ bits_of now.byte-iterator ≡ now.args.bits.old ++ bits_of now.bytes.now;
+}
+
+abbrev pub bits-bytes_of : given.bits-bytes_of-given
+bits-bytes_of = record {
+  bytes = λ now. now.bytes ++ bytes_of now.left.now ≡ bytes_of now.bits.now;
+  bytes-measure = λ now. length now.left;
+}
+
+abbrev pub text-are_digits : given.text-are_digits-given
+text-are_digits = record {
+  loop-byte = λ now. all is_digit now.byte-iterator ≡ all is_digit now.text.now;
+}
+
+abbrev pub text-are_symbols : given.text-are_symbols-given
+text-are_symbols = record {
+  loop-byte = λ now. all is_symbol now.byte-iterator ≡ all is_symbol now.text.now;
+}
+
+abbrev pub text-push_digits : given.text-push_digits-given
+text-push_digits = record {
+  digits =
+      λ now. now.bits.old ++ digit_bits now.left.now ≡ now.args.bits.old ++ digit_bits now.text.now;
+  digits-measure = λ now. length now.left;
+}
+
+abbrev pub text-push_symbols : given.text-push_symbols-given
+text-push_symbols = record {
+  symbols = λ now.
+      now.bits.old ++ symbol_bits now.left.now ≡ now.args.bits.old ++ symbol_bits now.text.now;
+  symbols-measure = λ now. length now.left;
+}
+
+-- ---- Codewords
+
+abbrev pub stream-smallest : given.stream-smallest-given
+stream-smallest = record {
+  versions = λ now.
+      (0 < now.version)
+      × (now.version ≤ 41)
+      × (smallest_from (41 - now.version) now.version now.level now.text.now
+          ≡ smallest now.level now.text.now);
+  versions-measure = λ now. 41 - now.version;
+}
+
+abbrev pub stream-close : given.stream-close-given
+stream-close = record {
+  zeros = λ now. now.bits.old ≡ now.args.bits.old ++ replicate now.zeros-counter false;
+}
+
+abbrev pub stream-fill : given.stream-fill-given
+stream-fill = record {
+  filler = λ now.
+      now.data.old ++ filler (now.size - length now.data.old) now.now now.next
+      ≡ fill now.size now.args.data.old;
+  filler-measure = λ now. now.size - length now.data;
+}
+
+abbrev pub blocks-arrange : given.blocks-arrange-given
+blocks-arrange = record {
+  blocks = λ now.
+      (now.i ≤ now.count)
+      × (now.blocks ++ split (drop now.i (data_lengths now.version now.level)) now.left.now
+          ≡ split (data_lengths now.version now.level) now.data.now)
+      × (now.checks ≡ map (parity now.parity_count) now.blocks);
+  blocks-measure = λ now. now.count - now.i;
+}
+
+abbrev pub blocks-weave : given.blocks-weave-given
+blocks-weave = record {
+  rounds = λ now.
+      (now.round ≤ now.rounds)
+      × (now.all.old ++ weave (now.rounds - now.round) (map (drop now.round) now.blocks.now)
+          ≡ now.args.all.old ++ weave now.rounds now.blocks.now);
+  rounds-measure = λ now. now.rounds - now.round;
+}
+
+abbrev pub blocks-push_round : given.blocks-push_round-given
+blocks-push_round = record {
+  loop-block = λ now.
+      now.all.old ++ firsts (map (drop now.round) now.block-iterator)
+      ≡ now.args.all.old ++ firsts (map (drop now.round) now.blocks.now);
+}
+
+-- ---- The picture
+
+abbrev pub picture-nearest_from-size : given.picture-nearest_from-size-type
+picture-nearest_from-size count _ _ _ = count
+
+abbrev pub picture-checked-size : given.picture-checked-size-type
+picture-checked-size zeros _ _ _ = zeros
+
+abbrev pub picture-bit_of : given.picture-bit_of-given
+picture-bit_of = record {
+  bits = λ now. (now.i ≤ now.bit) × (now.left / 2 ^ (now.bit - now.i) ≡ now.number / 2 ^ now.bit);
+  bits-measure = λ now. now.bit - now.i;
+}
+
+abbrev pub picture-patterns : given.picture-patterns-given
+picture-patterns = record {
+  rows = λ now.
+      (now.y ≤ now.wide)
+      × (now.modules
+            ++ rows (now.wide - now.y) now.wide now.y
+                (λ x y. shade now.version now.level now.mask (part now.version x y))
+          ≡ patterns now.version now.level now.mask);
+  rows-measure = λ now. now.wide - now.y;
+  columns = λ now.
+      let shades : ℕ → ℕ → Bool =
+        λ x y. shade now.version now.level now.mask (part now.version x y) in
+      (now.y < now.wide)
+      × (now.x ≤ now.wide)
+      × (now.modules
+            ++ (row (now.wide - now.x) now.x (λ x. shades x now.y)
+                ++ rows (now.wide - (now.y + 1)) now.wide (now.y + 1) shades)
+          ≡ patterns now.version now.level now.mask);
+  columns-measure = λ now. now.wide - now.x;
+}
+
+abbrev pub picture-push_strip : given.picture-push_strip-given
+picture-push_strip = record {
+  rows = λ now.
+      (now.count ≤ now.wide)
+      × (now.places.old ++ strip now.count now.wide now.right now.is_up
+          ≡ now.args.places.old ++ strip now.wide now.wide now.right now.is_up);
+  rows-measure = λ now. now.count;
+}
+
+abbrev pub picture-path : given.picture-path-given
+picture-path = record {
+  strips = λ now.
+      (now.count ≤ 2 * now.version + 8)
+      × (now.places ++ strips now.count (side now.version) ≡ path now.version);
+  strips-measure = λ now. now.count;
+}
+
+abbrev pub picture-draw : given.picture-draw-given
+picture-draw = record {
+  loop-x = λ now.
+      (length now.modules.old ≡ side now.version * side now.version)
+      × Each (Inside now.version) now.x-iterator
+      × (draw now.version now.mask now.x-iterator now.left.now now.modules.old
+          ≡ draw now.version now.mask (path now.version) now.bits.now now.args.modules.old);
+}
+
+abbrev pub code-best_picture : given.code-best_picture-given
+code-best_picture = record {
+  masks = λ now.
+      (now.best < 8) × (now.modules ≡ picture now.version now.level now.best now.codewords.now);
+  masks-measure = λ now. 8 - now.mask;
+}
+
+-- ---- The penalty, which only has to end
+
+abbrev pub penalty-finders : given.penalty-finders-given
+penalty-finders = record { runs = λ _. Unit {0}; runs-measure = λ now. length now.left }
+
+abbrev pub penalty-squares : given.penalty-squares-given
+penalty-squares = record { squares = λ _. Unit {0}; squares-measure = λ now. length now.above }

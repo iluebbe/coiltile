@@ -1,0 +1,72 @@
+-- What a reader does with the modules of a QR code. It gives nothing if what says the level and mask is damaged.
+
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from Rattle.coiltile.specs.Bits use bytes_of, next
+from Rattle.coiltile.specs.Blocks use decode
+from Rattle.coiltile.specs.Picture use flips, format_number, is_free, part, path, turned
+from Rattle.coiltile.specs.Version use Level, high, low, medium, quartile
+from native.Bool use eqb
+from native.List use get_or
+from std.Bool use Bool, cond, false
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- Whether a module is dark. `wide` is how many there are in a row.
+abbrev pub module_at : (wide : ℕ) → List Bool → (x y : ℕ) → Bool
+module_at wide modules x y = get_or modules (y * wide + x) false
+
+-- The copy of what says the level and mask that is in the upper left, from its highest bit on.
+abbrev pub format_places : List (ℕ × ℕ)
+format_places = [
+  (0, 8),
+  (1, 8),
+  (2, 8),
+  (3, 8),
+  (4, 8),
+  (5, 8),
+  (7, 8),
+  (8, 8),
+  (8, 7),
+  (8, 5),
+  (8, 4),
+  (8, 3),
+  (8, 2),
+  (8, 1),
+  (8, 0),
+]
+
+abbrev pub number_at : (wide above : ℕ) → List (ℕ × ℕ) → List Bool → ℕ
+number_at _ above [] _ = above
+number_at wide above ((x, y) ∷ places) modules =
+    number_at wide (next above (module_at wide modules x y)) places modules
+
+abbrev pub level_from : ℕ → Level
+level_from number =
+    cond (eqb number 0) medium (cond (eqb number 1) low (cond (eqb number 2) high quartile))
+
+-- The upper five bits have it all. The others only show damage.
+abbrev pub if_format : (number : ℕ) → Level → (mask : ℕ) → Option (Level × ℕ)
+if_format number level mask = cond (eqb (format_number level mask) number) (some (level, mask)) none
+
+abbrev pub format_from : (number : ℕ) → Option (Level × ℕ)
+format_from number =
+    let said = bit_xor number 21522 / 1024 in if_format number (level_from (said / 8)) (said % 8)
+
+-- The bits of the codewords, on the path that they were placed on.
+abbrev pub collect : (version mask : ℕ) → List (ℕ × ℕ) → List Bool → List Bool
+collect _ _ [] _ = []
+collect version mask ((x, y) ∷ places) modules =
+    cond (is_free (part version x y))
+      (turned (flips mask x y) (module_at (4 * version + 17) modules x y)
+        ∷ collect version mask places modules)
+      (collect version mask places modules)
+
+abbrev pub scan_as : (version : ℕ) → Option (Level × ℕ) → List Bool → Option (List ℕ)
+scan_as _ none _ = none
+scan_as version (some (level, mask)) modules =
+    decode version level (bytes_of (collect version mask (path version) modules))
+
+-- From a square of modules to its text.
+abbrev pub scan : (wide : ℕ) → List Bool → Option (List ℕ)
+scan wide modules =
+    scan_as ((wide - 17) / 4) (format_from (number_at wide 0 format_places modules)) modules

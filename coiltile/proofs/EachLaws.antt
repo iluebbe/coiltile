@@ -1,0 +1,29 @@
+-- What a test says of every version, by trying all of them.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from std.Bool use Bool, false, true, ◌&&◌
+from std.Path use refl, ◌≡◌
+
+unfoldable pub all : (n : ℕ) → (ℕ → Bool) → Bool
+all zero _ = true
+all (suc n) test = test n && all n test
+
+pub all-holds : (n : ℕ) (test : ℕ → Bool) → all n test ≡ true → (i : ℕ) → i < n → test i ≡ true
+unfolding all
+all-holds zero test holds i small = absurd omega
+all-holds (suc n) test holds i small = grind (all-holds n test)
+
+-- For versions 1 to 40.
+pub each-version : (test : ℕ → Bool)
+    → all 40 (λ n. test (suc n)) ≡ true
+    → (version : ℕ) → 0 < version
+    → version < 41
+    → test version ≡ true
+each-version test holds zero some-version _ = absurd (omega only some-version)
+each-version test holds (suc n) _ small =
+    all-holds 40 (λ n. test (suc n)) holds n (omega only small)
+
+pub both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true true _ = (refl, refl)
+both true false holds = absurd (cc only holds)
+both false _ holds = absurd (cc only holds)

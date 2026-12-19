@@ -1,0 +1,70 @@
+//! Examples from outside.
+
+use crate::{Level, encode};
+
+/// "HELLO WORLD" as version 1-Q, as another library draws it.
+#[test]
+#[partial]
+fn draws_hello_world() {
+    let code = encode(b"HELLO WORLD", Level::Quartile).unwrap();
+    assert!(code.version() == 1);
+    assert!(code.side() == 21);
+    let rows: [&[u8]; 21] = [
+        b"#######.##....#######",
+        b"#.....#.#..#..#.....#",
+        b"#.###.#.#..##.#.###.#",
+        b"#.###.#.#.....#.###.#",
+        b"#.###.#.#.#...#.###.#",
+        b"#.....#...#...#.....#",
+        b"#######.#.#.#.#######",
+        b"........#............",
+        b".##.#.##....#.#.#####",
+        b".#......####....#...#",
+        b"..##.###.##...#.##...",
+        b".##.##.#..##.#.#.###.",
+        b"#...#.#.#.###.###.#.#",
+        b"........##.#..#...#.#",
+        b"#######.#.#....#.##..",
+        b"#.....#..#.##.##.#...",
+        b"#.###.#.#.#...#######",
+        b"#.###.#..#.#.#.#...#.",
+        b"#.###.#.#..#.###.#..#",
+        b"#.....#.#.####...#.##",
+        b"#######....#.###....#",
+    ];
+    for y in 0..21 {
+        for x in 0..21 {
+            assert!(code.is_dark(x, y) == (rows[y][x] == b'#'));
+        }
+    }
+    assert!(!code.is_dark(21, 0));
+    assert!(!code.is_dark(0, 21));
+}
+
+#[partial]
+fn version_of(byte: u8, count: usize, level: Level) -> u8 {
+    match encode(&vec![byte; count], level) {
+        Some(code) => code.version(),
+        None => 0,
+    }
+}
+
+/// How much fits in the smallest and the largest version, from the tables of ISO/IEC 18004.
+#[test]
+#[partial]
+fn takes_the_smallest_version() {
+    assert!(version_of(b'1', 0, Level::High) == 1);
+    assert!(version_of(b'1', 41, Level::Low) == 1);
+    assert!(version_of(b'1', 42, Level::Low) == 2);
+    assert!(version_of(b'A', 25, Level::Low) == 1);
+    assert!(version_of(b'A', 26, Level::Low) == 2);
+    assert!(version_of(b'a', 17, Level::Low) == 1);
+    assert!(version_of(b'a', 18, Level::Low) == 2);
+    assert!(version_of(b'1', 7089, Level::Low) == 40);
+    assert!(version_of(b'1', 7090, Level::Low) == 0);
+    assert!(version_of(b'A', 4296, Level::Low) == 40);
+    assert!(version_of(b'A', 4297, Level::Low) == 0);
+    assert!(version_of(b'a', 1273, Level::High) == 40);
+    assert!(version_of(b'a', 1274, Level::High) == 0);
+    assert!(version_of(b'1', 100_000, Level::Low) == 0);
+}

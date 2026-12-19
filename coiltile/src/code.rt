@@ -1,0 +1,103 @@
+//! QR codes.
+
+use crate::blocks::arrange;
+use crate::penalty::penalty;
+use crate::picture::{picture, side};
+use crate::stream::{smallest, write};
+use crate::version::Level;
+
+ghost { use Rattle.coiltile.specs.Blocks as blocks };
+ghost { use Rattle.coiltile.specs.Picture as twin };
+ghost { use Rattle.coiltile.specs.Reader as reader };
+ghost { use Rattle.coiltile.specs.Stream as stream };
+
+/// A square of modules, which are dark or light. Around it there have to be four light ones on each side.
+#[derive(Clone, Drop)]
+pub struct Code {
+    version: u8,
+    mask: u8,
+    modules: Vec<bool>,
+}
+
+impl Code {
+    /// From 1 to 40. Each has four modules more on a side than the last.
+    pub fn version(&self) -> u8
+        ensures { result ≡ self.now.version }
+    {
+        self.version
+    }
+
+    /// Which of the eight masks it has.
+    pub fn mask(&self) -> u8
+        ensures { result ≡ self.now.mask }
+    {
+        self.mask
+    }
+
+    /// How many modules there are on a side.
+    pub fn side(&self) -> usize
+        ensures { result ≡ twin.side self.now.version }
+    {
+        side(self.version)
+    }
+
+    /// Whether the module in that column and row is dark. Outside of the code all are light.
+    pub fn is_dark(&self, x: usize, y: usize) -> bool
+        ensures inside {
+            x < twin.side self.now.version
+            → y < twin.side self.now.version
+            → result ≡ reader.module_at (twin.side self.now.version) self.now.modules x y
+        }
+        ensures outside { twin.side self.now.version ≤ x ⊎ twin.side self.now.version ≤ y → result ≡ false }
+    {
+        let side = side(self.version);
+        if x >= side || y >= side {
+            return false;
+        }
+        match self.modules.get(y * side + x) {
+            Some(&is_dark) => is_dark,
+            None => false,
+        }
+    }
+}
+
+/// Makes the smallest code that the text fits in, or gives `None` if it fits in none.
+///
+/// Any bytes will do. Most readers take them for UTF-8.
+pub fn encode(text: &[u8], level: Level) -> Option<Code>
+    ensures fits { result ≡ None → stream.smallest level text.now ≡ None }
+    ensures smallest { (code : _) → result ≡ Some code → stream.smallest level text.now ≡ Some code.version }
+    ensures picture {
+        (code : _)
+        → result ≡ Some code
+        → code.modules ≡ twin.picture code.version level code.mask (blocks.encode code.version level text.now)
+    }
+    ensures read { (code : _) → result ≡ Some code → reader.scan (twin.side code.version) code.modules ≡ Some text.now }
+{
+    let version = smallest(text, level)?;
+    let codewords = arrange(version, level, &write(version, level, text));
+    let (mask, modules) = best_picture(version, level, &codewords);
+    Some(Code { version, mask, modules })
+}
+
+/// The picture with the mask that is easiest to read, and the first of them if there are several.
+fn best_picture(version: u8, level: Level, codewords: &[u8]) -> (u8, Vec<bool>)
+    ensures mask { result.0 < 8 }
+    ensures picture { result.1 ≡ twin.picture version level result.0 codewords.now }
+{
+    let mut best = 0;
+    let mut modules = picture(version, level, 0, codewords);
+    let mut least = penalty(&modules, side(version));
+    let mut mask = 1;
+    'masks: while mask < 8 {
+        let other = picture(version, level, mask, codewords);
+        let score = penalty(&other, side(version));
+        if score < least {
+            best = mask;
+            modules = other;
+            least = score;
+        }
+        mask += 1;
+    }
+    (best, modules)
+}

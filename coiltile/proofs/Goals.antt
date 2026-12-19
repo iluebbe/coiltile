@@ -1,0 +1,388 @@
+-- The goals that the default tactic leaves open.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Goals {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilmend.specs.Code use parity
+from Rattle.coiltile.crate.needs use
+    bits-bytes_of-returns-goal, blocks-arrange-blocks-preserved-goal, blocks-arrange-returns-goal,
+    blocks-weave-rounds-init-goal, blocks-weave-rounds-preserved-goal,
+    code-encode-arrange-codewords-requires-goal, code-encode-returns-clause-read-goal,
+    code-encode-write-requires-clause-version-goal,
+    code-impl-Code-is_dark-returns-clause-inside-goal,
+    picture-checked-checked-requires-clause-above-goal, picture-checked-overflow_mul-result-goal,
+    picture-draw-in_bounds-value-goal, picture-draw-loop-x-init-goal,
+    picture-patterns-columns-init-goal, picture-patterns-columns-preserved-goal,
+    picture-picture-draw-requires-goal, stream-close-zeros-preserved-goal,
+    stream-smallest-overflow_add-size-else-len-eq0-goal, stream-smallest-returns-then-len-bits-goal,
+    stream-smallest-returns-then-len-gt8000-goal, stream-smallest-versions-preserved-goal,
+    text-body_length-returns-goal
+from Rattle.coiltile.crate.proofs.DrawLaws use index-fits, length-rows
+from Rattle.coiltile.crate.proofs.LoopLaws use
+    between, body-most, bytes-few, bytes-of-items, checked-next, drop-less, drop-nothing, fits-if,
+    get-of-found, get-past, length-digits, length-eights, length-symbols, map-more, none-fits,
+    one-more, row-next, rows-next, shifted, size-of-none, size-of-some, smallest-here,
+    smallest-later, some-blocks, split-done, split-next, step, take-less, unfit-if-long,
+    unfit-if-many, weave-next
+from Rattle.coiltile.crate.proofs.PathLaws use path-inside
+from Rattle.coiltile.crate.proofs.ScanLaws use scan-picture
+from Rattle.coiltile.crate.proofs.StreamLaws use smallest-from-fits
+from Rattle.coiltile.specs.Blocks use
+    arrange, data_lengths, firsts, long_count, short_length, split, weave
+from Rattle.coiltile.specs.Picture use part, patterns, picture, row, rows, shade, side
+from Rattle.coiltile.specs.Reader use scan
+from Rattle.coiltile.specs.Stream use fits, length_bits, segment, smallest_from, write
+from Rattle.coiltile.specs.Text use mode_of
+from Rattle.coiltile.specs.Version use block_count, capacity, parity_length
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from RattleLanguage.Target use address_space
+from native.Bits use two-pow-le-two-pow
+from native.Bool use ltb
+from native.List use drop, length, replicate, take
+from native.Nat use mod-eq_of_lt, sub-zero
+from std.Bool use Bool, cond, false
+from std.List use [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub bits-bytes_of-returns : bits-bytes_of-returns-goal {𝓁}
+bits-bytes_of-returns known =
+    let done = known.bytes.bytes in
+    sym (append-nil done)
+    ∙ ap (λ rest. done ++ rest) (sym (bytes-few known.bytes.left.now omega))
+    ∙ known.bytes.invariant
+
+pub text-body_length-returns : text-body_length-returns-goal {𝓁}
+text-body_length-returns known text long =
+    grind (length-digits text, length-symbols text, length-eights text)
+
+pub stream-close-zeros-preserved : stream-close-zeros-preserved-goal {𝓁}
+stream-close-zeros-preserved known =
+    let count = known.zeros.zeros-counter in
+    let old = known.args.bits.old in
+    let fits : count + 1 < address_space known.target =
+      omega only (known.zeros-test.is, known.ranges-if-room-lt4.zeros) in
+    known.push.ensures.value
+    ∙ ap (λ front. front ++ [ false ]) known.zeros.invariant
+    ∙ append_assoc old (replicate count false) [ false ]
+    ∙ ap (λ back. old ++ back) (one-more count false)
+    ∙ ap (λ count. old ++ replicate count false) (sym (mod-eq_of_lt fits))
+
+pub stream-smallest-returns-then-len-gt8000 : stream-smallest-returns-then-len-gt8000-goal {𝓁}
+stream-smallest-returns-then-len-gt8000 known =
+    sym (none-fits known.args.level known.args.text.now omega)
+
+pub blocks-weave-rounds-init : blocks-weave-rounds-init-goal {𝓁}
+blocks-weave-rounds-init known = grind (drop-nothing known.args.blocks.now)
+
+pub blocks-weave-rounds-preserved : blocks-weave-rounds-preserved-goal {𝓁}
+blocks-weave-rounds-preserved known =
+    let round = known.rounds.round in
+    let rounds = known.args.rounds in
+    let blocks = known.args.blocks.now in
+    let done = known.rounds.all in
+    let new = known.borrow-push_round.new in
+    (omega,
+      ap (λ next. new ++ weave (rounds - next) (map (drop next) blocks)) known.round.is
+        ∙ step new done (firsts (map (drop round) blocks))
+            (weave (rounds - (round + 1)) (map (drop (round + 1)) blocks))
+            (known.args.all.old ++ weave rounds blocks) known.push_round.ensures.value
+            (ap (λ rest. done ++ rest) (sym (weave-next round rounds blocks known.rounds-test.is))
+              ∙ known.rounds.invariant.1))
+
+pub picture-picture-draw-requires : picture-picture-draw-requires-goal {𝓁}
+picture-picture-draw-requires known =
+    let version = known.args.version in
+    ap length known.patterns-modules.ensures.value
+    ∙ length-rows (side version) (side version) 0
+        λ x y. shade version known.args.level known.args.mask (part version x y)
+
+pub picture-draw-loop-x-init : picture-draw-loop-x-init-goal {𝓁}
+picture-draw-loop-x-init known = grind (path-inside known.args.version)
+
+pub picture-draw-in_bounds-value : picture-draw-in_bounds-value-goal {𝓁}
+picture-draw-in_bounds-value known =
+    let wide = side known.args.version in
+    let p = known.in-Some.field-0.now in grind (index-fits wide wide p.1 p.0)
+
+pub code-encode-write-requires-clause-version : code-encode-write-requires-clause-version-goal {𝓁}
+code-encode-write-requires-clause-version known =
+    let found = known.in_ok-version.field-0 in
+    let it =
+      between 40 1 known.args.level known.args.text.now found
+        (sym known.smallest-version.ensures.value ∙ known.in_ok-version.is) in
+    (omega only it.0, omega only it.1)
+
+pub code-encode-arrange-codewords-requires : code-encode-arrange-codewords-requires-goal {𝓁}
+code-encode-arrange-codewords-requires known =
+    let found = known.in_ok-version.field-0 in
+    let it =
+      between 40 1 known.args.level known.args.text.now found
+        (sym known.smallest-version.ensures.value ∙ known.in_ok-version.is) in
+    (omega only it.0, omega only it.1)
+
+pub picture-checked-overflow_mul-result : picture-checked-overflow_mul-result-goal {𝓁}
+picture-checked-overflow_mul-result known = omega (known.requires.above,
+    two-pow-le-two-pow known.args.highest 15 (omega only known.requires.highest))
+
+pub picture-checked-checked-requires-clause-above :
+    picture-checked-checked-requires-clause-above-goal {𝓁}
+picture-checked-checked-requires-clause-above known =
+    checked-next known.args.highest known.args.divisor known.args.above known.requires.divisor.0
+      known.requires.divisor.1 known.requires.above
+
+pub picture-patterns-columns-init : picture-patterns-columns-init-goal {𝓁}
+picture-patterns-columns-init known =
+    let version = known.args.version in
+    let wide = known.side-wide.result in
+    let y = known.rows.y in
+    let shades : ℕ → ℕ → Bool =
+      λ x y. shade version known.args.level known.args.mask (part version x y) in
+    let below = rows (wide - (y + 1)) wide (y + 1) shades in
+    (known.rows-test.is, omega,
+      ap (λ count. known.rows.modules ++ (row count 0 (λ x. shades x y) ++ below)) (sub-zero wide)
+        ∙ ap (λ rest. known.rows.modules ++ rest)
+            (sym (rows-next wide wide y shades known.rows-test.is))
+        ∙ known.rows.invariant.1)
+
+pub picture-patterns-columns-preserved : picture-patterns-columns-preserved-goal {𝓁}
+picture-patterns-columns-preserved known =
+    let version = known.args.version in
+    let level = known.args.level in
+    let mask = known.args.mask in
+    let wide = known.side-wide.result in
+    let x = known.columns.x in
+    let y = known.rows.y in
+    let done = known.columns.modules in
+    let new = known.borrow-push.new in
+    let shades : ℕ → ℕ → Bool = λ x y. shade version level mask (part version x y) in
+    let below = rows (wide - (y + 1)) wide (y + 1) shades in
+    let right = row (wide - (x + 1)) (x + 1) λ x. shades x y in
+    let dark : known.match-part.is_dark ≡ shades x y = elim known.match-part.branch [
+      | inl way ↦ grind only (way.is_dark-is, way.in-Free.is, known.part.ensures.value)
+      | inr (inl way) ↦ grind only (way.is_dark-is, way.in-Always.is, known.part.ensures.value)
+      | inr (inr (inl way)) ↦ grind only (way.is_dark-is, way.in-Format.is,
+          way.bit_of-is_dark.ensures.value, known.part.ensures.value,
+          known.format_number-format.ensures.value)
+      | inr (inr (inr way)) ↦ grind only (way.is_dark-is, way.in-Version.is,
+          way.bit_of-is_dark-in-Version.ensures.value, known.part.ensures.value,
+          known.version_number-version_bits.ensures.value)
+    ] in
+    (known.columns.invariant.0, omega,
+      ap (λ next. new ++ (row (wide - next) next (λ x. shades x y) ++ below)) known.x.is
+        ∙ step new done [ shades x y ] (right ++ below) (patterns version level mask)
+            (known.push.ensures.value ∙ ap (λ bit. done ++ [ bit ]) dark)
+            (ap (λ row. done ++ (row ++ below))
+                (sym (row-next wide x (λ x. shades x y) known.columns-test.is))
+              ∙ known.columns.invariant.2))
+
+pub stream-smallest-overflow_add-size-else-len-eq0 :
+    stream-smallest-overflow_add-size-else-len-eq0-goal {𝓁}
+stream-smallest-overflow_add-size-else-len-eq0 known =
+    let text = known.args.text.now in
+    let mode = known.mode_of-mode.result in
+    omega (known.body_length-body.ensures.value text (sym known.len-2.ensures.value),
+      body-most mode text, known.length_bits-bits.ensures.small, known.len.ensures.value,
+      known.if-len-gt8000.is, known.wide_words.address_space)
+
+pub stream-smallest-returns-then-len-bits : stream-smallest-returns-then-len-bits-goal {𝓁}
+stream-smallest-returns-then-len-bits known =
+    let version = known.versions.version in
+    let level = known.args.level in
+    let text = known.args.text.now in
+    let mode = known.mode_of-mode.ensures.value in
+    let bits = known.length_bits-bits.ensures.value in
+    let body = known.body_length-body.ensures.value text (sym known.len-2.ensures.value) in
+    let size : known.if-len-eq0.size ≡ length (segment version text) =
+      elim known.if-len-eq0.branch [
+        | inl way ↦
+            way.size-is
+            ∙ size-of-none version text (sym known.len-3.ensures.value ∙ way.if-len-eq0.is)
+        | inr way ↦
+            way.size-is
+            ∙ way.size.is
+            ∙ size-of-some version text mode bits body
+                λ empty. way.if-len-eq0.is (known.len-3.ensures.value ∙ empty)
+      ] in
+    let room : length (segment version text) ≤ capacity version level * 8 =
+      grind only (size, known.capacity.ensures.value, known.if-size-capacity.is) in
+    let short : length text < 2 ^ length_bits (mode_of text) version = grind only (mode, bits,
+      known.len-then-size-capacity.ensures.value, known.if-len-bits.is,
+      shifted known.length_bits-bits.result (address_space known.target)
+        known.length_bits-bits.ensures.small known.wide_words.address_space) in
+    sym (
+      smallest-here version level text known.versions-test.is
+        (fits-if version level text room short))
+    ∙ known.versions.invariant.2
+
+pub stream-smallest-versions-preserved : stream-smallest-versions-preserved-goal {𝓁}
+stream-smallest-versions-preserved known =
+    let version = known.versions.version in
+    let level = known.args.level in
+    let text = known.args.text.now in
+    let mode = known.mode_of-mode.ensures.value in
+    let bits = known.length_bits-bits.ensures.value in
+    let body = known.body_length-body.ensures.value text (sym known.len-2.ensures.value) in
+    let size : known.if-len-eq0.size ≡ length (segment version text) =
+      elim known.if-len-eq0.branch [
+        | inl way ↦
+            way.size-is
+            ∙ size-of-none version text (sym known.len-3.ensures.value ∙ way.if-len-eq0.is)
+        | inr way ↦
+            way.size-is
+            ∙ way.size.is
+            ∙ size-of-some version text mode bits body
+                λ empty. way.if-len-eq0.is (known.len-3.ensures.value ∙ empty)
+      ] in
+    let unfit : fits version level text ≡ false = elim known.not-then-size-capacity.branch [
+      | inl way ↦
+          unfit-if-long version level text
+            (grind only (size, known.capacity.ensures.value, way.if-size-capacity.is))
+      | inr way ↦ unfit-if-many version level text (
+          grind only (mode, bits, way.len-then-size-capacity.ensures.value, way.if-len-bits.is,
+            shifted known.length_bits-bits.result (address_space known.target)
+              known.length_bits-bits.ensures.small known.wide_words.address_space))
+    ] in
+    (omega, omega,
+      ap (λ next. smallest_from (41 - next) next level text) known.version.is
+        ∙ sym (smallest-later version level text known.versions-test.is unfit)
+        ∙ known.versions.invariant.2)
+
+pub blocks-arrange-blocks-preserved : blocks-arrange-blocks-preserved-goal {𝓁}
+blocks-arrange-blocks-preserved known =
+    let version = known.args.version in
+    let level = known.args.level in
+    let i = known.blocks.i in
+    let left = known.blocks.left.now in
+    let size = known.if-i-count.length in
+    let count : known.count.result ≡ block_count version level =
+      known.count.is ∙ known.block_count.ensures.value in
+    let room = known.capacity-size.ensures.value in
+    let short : known.short.result ≡ short_length version level =
+      grind only (known.short.is, count, room) in
+    let long : known.long_count.result ≡ long_count version level =
+      grind only (known.long_count.is, count, room) in
+    let some-blocks : 0 < block_count version level = grind only (count, known.blocks-test.is) in
+    let here : size ≡ cond (ltb i (block_count version level - long_count version level))
+          (short_length version level) (short_length version level + 1) =
+      elim known.if-i-count.branch [
+        | inl way ↦ grind only (way.length-is, way.if-i-count.is, short, long, count)
+        | inr way ↦ grind only (way.length-is, way.length.is, way.if-i-count.is, short, long, count)
+      ] in
+    let front : known.split_at-block.result.0.now ≡ take size left =
+      known.split_at-block.ensures.front ∙ elim known.if-length-len.branch [
+        | inl way ↦ ap (λ n. take n left) way.value-is
+        | inr way ↦
+            ap (λ n. take n left) (way.value-is ∙ way.len-else-length-len.ensures.value)
+            ∙ take-less size left (grind only (way.if-length-len.is, known.len.ensures.value))
+      ] in
+    let rest : known.split_at-block.result.1.now ≡ drop size left =
+      known.split_at-block.ensures.rest ∙ elim known.if-length-len.branch [
+        | inl way ↦ ap (λ n. drop n left) way.value-is
+        | inr way ↦
+            ap (λ n. drop n left) (way.value-is ∙ way.len-else-length-len.ensures.value)
+            ∙ drop-less size left (grind only (way.if-length-len.is, known.len.ensures.value))
+      ] in
+    let block = take size left in
+    let copied : known.borrow-push-2.new ≡ known.blocks.blocks ++ [ block ] =
+      grind only (known.push-2.ensures.value, front,
+        equal_clones known.split_at-block.result.0.now known.to_vec.result
+          known.to_vec.ensures.value) in
+    let count-parity = known.parity_length-parity_count.result in
+    let checked : known.remainder.result ≡ parity count-parity block =
+      grind only (known.remainder.ensures.value, known.deref.ensures.value,
+        known.generator-generator.ensures.value, front) in
+    (omega,
+      ap
+          (λ next.
+            known.borrow-push-2.new
+            ++ split (drop next (data_lengths version level)) known.split_at-block.result.1.now)
+          known.i.is
+        ∙ ap
+            (λ left.
+              known.borrow-push-2.new ++ split (drop (i + 1) (data_lengths version level)) left)
+            rest
+        ∙ step known.borrow-push-2.new known.blocks.blocks [ block ]
+            (split (drop (i + 1) (data_lengths version level)) (drop size left))
+            (split (data_lengths version level) known.args.data.now) copied
+            (ap (λ rest. known.blocks.blocks ++ rest)
+                (sym (
+                  split-next version level i size left some-blocks
+                    (grind only (known.blocks-test.is, count)) here))
+              ∙ known.blocks.invariant.1),
+      known.push.ensures.value
+        ∙ ap (λ list. list ++ [ known.remainder.result ]) known.blocks.invariant.2
+        ∙ ap (λ last. map (parity count-parity) known.blocks.blocks ++ [ last ]) checked
+        ∙ sym (map-more count-parity known.blocks.blocks block)
+        ∙ ap (map (parity count-parity)) (sym copied))
+
+pub blocks-arrange-returns : blocks-arrange-returns-goal {𝓁}
+blocks-arrange-returns known =
+    let version = known.args.version in
+    let level = known.args.level in
+    let blocks = known.blocks.blocks in
+    let whole = split (data_lengths version level) known.args.data.now in
+    let count : known.count.result ≡ block_count version level =
+      known.count.is ∙ known.block_count.ensures.value in
+    let some-blocks : 0 < block_count version level =
+      grind (count, some-blocks version level known.requires.0 known.requires.1) in
+    let short : known.short.result ≡ short_length version level =
+      grind only (known.short.is, count, known.capacity-size.ensures.value) in
+    let checks = known.parity_length-parity_count.ensures.value in
+    let rounds : known.short.result + 1 ≡ suc (short_length version level) = omega only short in
+    let all : blocks ≡ whole =
+      sym (append-nil blocks)
+      ∙ ap (λ rest. blocks ++ rest)
+          (sym (
+            split-done version level known.blocks.i known.blocks.left.now some-blocks
+              (grind only (known.blocks-test.is, count))))
+      ∙ known.blocks.invariant.1 in
+    let same : known.deref-2.result.now ≡ whole = grind (known.deref-2.ensures.value, all) in
+    let first : known.borrow-weave.new ≡ weave (suc (short_length version level)) whole =
+      known.weave.ensures.value
+      ∙ ap (λ front. front ++ weave (known.short.result + 1) known.deref-2.result.now)
+          known.new-all.ensures.value
+      ∙ ap (λ n. weave n known.deref-2.result.now) rounds
+      ∙ ap (weave (suc (short_length version level))) same in
+    let second : known.deref-3.result.now ≡ map (parity (parity_length version level)) whole =
+      grind (known.deref-3.ensures.value, known.blocks.invariant.2, all, checks) in
+    known.weave-2.ensures.value
+    ∙ ap (λ front. front ++ weave known.parity_length-parity_count.result known.deref-3.result.now)
+        first
+    ∙ ap (λ rest. weave (suc (short_length version level)) whole ++ rest)
+        (ap (λ n. weave n known.deref-3.result.now) checks
+          ∙ ap (weave (parity_length version level)) second)
+
+pub code-impl-Code-is_dark-returns-clause-inside :
+    code-impl-Code-is_dark-returns-clause-inside-goal {𝓁}
+code-impl-Code-is_dark-returns-clause-inside known small-x small-y =
+    let modules = known.args.self.now.modules in
+    let at = known.args.y * known.side-side.result + known.args.x in
+    elim known.match-get.branch [
+      | inl way ↦ grind (way.value-is, way.in-Some.is, known.get.ensures.value,
+          known.deref.ensures.value, get-of-found modules at way.in-Some.field-0.now,
+          known.side-side.ensures.value)
+      | inr way ↦ grind (way.value-is, way.in-None.is, known.get.ensures.value,
+          known.deref.ensures.value, get-past modules at, known.side-side.ensures.value)
+    ]
+
+pub code-encode-returns-clause-read : code-encode-returns-clause-read-goal {𝓁}
+code-encode-returns-clause-read known code is =
+    let version = known.in_ok-version.field-0 in
+    let level = known.args.level in
+    let text = known.args.text.now in
+    let mask = known.best_picture-mask.result.0 in
+    let found = sym known.smallest-version.ensures.value ∙ known.in_ok-version.is in
+    let it = between 40 1 level text version found in
+    let drawn : known.best_picture-mask.result.1 ≡ picture version level mask
+          (arrange version level (write version level text)) =
+      grind only (known.best_picture-mask.ensures.picture, known.deref-2.ensures.value,
+        known.arrange-codewords.ensures.value, known.deref.ensures.value,
+        known.write.ensures.value) in
+    let read : scan (side version) known.best_picture-mask.result.1 ≡ some text =
+      ap (scan (side version)) drawn
+      ∙ scan-picture version level mask text (omega only it.0) (omega only it.1)
+          known.best_picture-mask.ensures.mask (bytes-of-items text known.ranges.text-items)
+          (smallest-from-fits 40 1 level text version found) in
+    grind only (is, read)

@@ -1,0 +1,551 @@
+-- What one round of each loop does, and what its last one leaves. The goals in `Goals` rest on it.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilmend.specs.Bytes use AreBytes
+from Rattle.coilmend.specs.Code use parity
+from Rattle.coiltile.crate.proofs.BitsLaws use length-bits
+from Rattle.coiltile.crate.proofs.EachLaws use all, both, each-version
+from Rattle.coiltile.specs.Bits use bits, bits_of, bytes_of, next, pack
+from Rattle.coiltile.specs.Blocks use
+    data_lengths, firsts, long_count, others, short_length, split, weave
+from Rattle.coiltile.specs.Picture use row, rows
+from Rattle.coiltile.specs.Stream use fits, indicator, length_bits, segment, smallest, smallest_from
+from Rattle.coiltile.specs.Text use
+    Mode, body, bytes, digit_bits, digits, mode_of, symbol_bits, symbol_value, symbols, value_or_0
+from Rattle.coiltile.specs.Version use Level, block_count, capacity, high, low, medium, quartile
+from native.Bits use bit_xor-div-two-pow, bit_xor-zero, two-pow-lt-two-pow
+from native.Bool use eqb, leb, ltb
+from native.List use
+    drop, drop-drop, drop_of_length-le, get_elem?, get_or, length, length-append, length-replicate,
+    replicate, replicate-append-replicate, take, take_of_length-le
+from native.Nat use div-eq_of_lt, div-eq_of_lt-le, mod-eq_of_lt, one-mul, pow-suc, zero-mul
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- A list that grows by the first part of what is left still gives all of it.
+pub step : {A : Type 0} (new before here rest whole : List A)
+    → new ≡ before ++ here
+    → before ++ (here ++ rest) ≡ whole
+    → new ++ rest ≡ whole
+step new before here rest whole is holds =
+    ap (λ front. front ++ rest) is ∙ append_assoc before here rest ∙ holds
+
+-- ---- Bits and bytes
+
+pack-few : (room above : ℕ) (list : List Bool) → length list ≤ room → pack room above list ≡ []
+pack-few _ _ [] _ = refl
+pack-few zero above (bit ∷ rest) few = absurd omega
+pack-few (suc room) above (bit ∷ rest) few = pack-few room (next above bit) rest (omega only few)
+
+pub bytes-few : (list : List Bool) → length list < 8 → bytes_of list ≡ []
+bytes-few list few = pack-few 7 0 list (omega only few)
+
+pub one-more : (count : ℕ) (bit : Bool) → replicate count bit ++ [ bit ] ≡ replicate (count + 1) bit
+unfolding replicate
+one-more count bit = replicate-append-replicate count 1 bit
+
+-- What Rattle knows about the bytes of a slice, for lemmas that want `AreBytes`.
+pub bytes-of-items : (list : List ℕ)
+    → ((index item : ℕ) → get_elem? list index ≡ some item → item < 256)
+    → AreBytes list
+bytes-of-items [] each = record {}
+bytes-of-items (byte ∷ rest) each =
+    (each 0 byte refl, bytes-of-items rest λ index item is. each (suc index) item is)
+
+-- ---- How long the body of a text is
+
+abbrev pub digits-size : ℕ → ℕ
+digits-size zero = 0
+digits-size (suc zero) = 4
+digits-size (suc (suc _)) = 7
+
+pub length-digits : (text : List ℕ)
+    → length (digit_bits text) ≡ length text / 3 * 10 + digits-size (length text % 3)
+length-digits [] = refl
+length-digits [ a ] = length-bits 4 (a - 48)
+length-digits [ a, b ] = length-bits 7 ((a - 48) * 10 + (b - 48))
+length-digits (a ∷ b ∷ c ∷ rest) =
+    let here = (a - 48) * 100 + (b - 48) * 10 + (c - 48) in
+    length-append (bits 10 here) (digit_bits rest)
+    ∙ ap (λ front. front + length (digit_bits rest)) (length-bits 10 here)
+    ∙ ap (λ back. 10 + back) (length-digits rest)
+    ∙ more (length rest)
+  where
+    more : (n : ℕ)
+        → 10 + (n / 3 * 10 + digits-size (n % 3))
+          ≡ suc (suc (suc n)) / 3 * 10 + digits-size (suc (suc (suc n)) % 3)
+    more n =
+        let whole : suc (suc (suc n)) / 3 ≡ n / 3 + 1 = omega in
+        let rest : suc (suc (suc n)) % 3 ≡ n % 3 = omega in omega only (ap digits-size rest, whole)
+
+pub length-symbols :
+    (text : List ℕ) → length (symbol_bits text) ≡ length text / 2 * 11 + length text % 2 * 6
+length-symbols [] = refl
+length-symbols [ a ] = length-bits 6 (value_or_0 (symbol_value a))
+length-symbols (a ∷ b ∷ rest) =
+    let here = value_or_0 (symbol_value a) * 45 + value_or_0 (symbol_value b) in
+    length-append (bits 11 here) (symbol_bits rest)
+    ∙ ap (λ front. front + length (symbol_bits rest)) (length-bits 11 here)
+    ∙ ap (λ back. 11 + back) (length-symbols rest)
+    ∙ more (length rest)
+  where
+    more : (n : ℕ) → 11 + (n / 2 * 11 + n % 2 * 6) ≡ suc (suc n) / 2 * 11 + suc (suc n) % 2 * 6
+    more n = omega
+
+pub length-eights : (text : List ℕ) → length (bits_of text) ≡ length text * 8
+length-eights [] = refl
+length-eights (byte ∷ rest) =
+    omega (length-append (bits 8 byte) (bits_of rest), length-bits 8 byte, length-eights rest)
+
+digits-size-least : (n : ℕ) → n < 3 → n * 3 ≤ digits-size n
+digits-size-least zero _ = omega
+digits-size-least (suc zero) _ = omega
+digits-size-least (suc (suc zero)) _ = omega
+digits-size-least (suc (suc (suc n))) small = absurd omega
+
+body-least : (mode : Mode) (text : List ℕ) → length text * 3 ≤ length (body mode text)
+body-least digits text = omega (length-digits text, digits-size-least (length text % 3) omega)
+body-least symbols text = omega (length-symbols text)
+body-least bytes text = omega (length-eights text)
+
+digits-size-most : (n : ℕ) → n < 3 → digits-size n ≤ n * 8
+digits-size-most zero _ = omega
+digits-size-most (suc zero) _ = omega
+digits-size-most (suc (suc zero)) _ = omega
+digits-size-most (suc (suc (suc n))) small = absurd omega
+
+pub body-most : (mode : Mode) (text : List ℕ) → length (body mode text) ≤ length text * 8
+body-most digits text = omega (length-digits text, digits-size-most (length text % 3) omega)
+body-most symbols text = omega (length-symbols text)
+body-most bytes text = omega (length-eights text)
+
+-- ---- Which version a text fits in
+
+-- The code shifts a 1, which loses nothing.
+pub shifted : (count limit : ℕ) → count < 17 → limit ≡ 2 ^ 64 → 1 * 2 ^ count % limit ≡ 2 ^ count
+shifted count limit small is =
+    let least = two-pow-lt-two-pow count 64 omega in
+    ap (λ n. n % limit) (one-mul (2 ^ count)) ∙ mod-eq_of_lt (grind only (least, is))
+
+pub length-segment : (version : ℕ) (text : List ℕ)
+    → length (segment version text)
+      ≡ cond
+          (eqb (length text) 0)
+          0
+          (4 + length_bits (mode_of text) version + length (body (mode_of text) text))
+length-segment version [] = refl
+length-segment version (c ∷ text) =
+    let mode = mode_of (c ∷ text) in
+    let size = bits (length_bits mode version) (length (c ∷ text)) in
+    let whole = 4 + length_bits mode version + length (body mode (c ∷ text)) in
+    let is : length (segment version (c ∷ text)) ≡ whole =
+      omega only (length-append (bits 4 (indicator mode) ++ size) (body mode (c ∷ text)),
+        length-append (bits 4 (indicator mode)) size, length-bits 4 (indicator mode),
+        length-bits (length_bits mode version) (length (c ∷ text))) in
+    is ∙ ap (λ test. cond test 0 whole) (sym (some-letters (length text)))
+  where
+    some-letters : (n : ℕ) → eqb (suc n) 0 ≡ false
+    some-letters n = grind
+
+abbrev small-enough : (version : ℕ) → Bool
+small-enough version =
+    leb (capacity version low) 2956
+    && (leb (capacity version medium) 2956
+        && (leb (capacity version quartile) 2956 && leb (capacity version high) 2956))
+
+capacity-most :
+    (version : ℕ) (level : Level) → 0 < version → version < 41 → capacity version level ≤ 2956
+unfolding all
+capacity-most version level more less =
+    let at : Level → Bool = λ level. leb (capacity version level) 2956 in
+    let first =
+      both (at low) (at medium && (at quartile && at high))
+        (each-version small-enough refl version more less) in
+    let second = both (at medium) (at quartile && at high) first.1 in
+    let third = both (at quartile) (at high) second.1 in go level first.0 second.0 third.0 third.1
+  where
+    go : (level : Level)
+        → leb (capacity version low) 2956 ≡ true
+        → leb (capacity version medium) 2956 ≡ true
+        → leb (capacity version quartile) 2956 ≡ true
+        → leb (capacity version high) 2956 ≡ true
+        → capacity version level ≤ 2956
+    go low is _ _ _ = grind only is
+    go medium _ is _ _ = grind only is
+    go quartile _ _ is _ = grind only is
+    go high _ _ _ is = grind only is
+
+too-long : (version : ℕ) (level : Level) (text : List ℕ)
+    → 0 < version
+    → version < 41
+    → 8000 < length text
+    → fits version level text ≡ false
+too-long version level text more less long =
+    let most = capacity-most version level more less in
+    let least = body-least (mode_of text) text in
+    let size = length-segment version text in
+    let nonzero : eqb (length text) 0 ≡ false = grind only long in
+    let whole = 4 + length_bits (mode_of text) version + length (body (mode_of text) text) in
+    let more-bits : capacity version level * 8 < length (segment version text) =
+      omega only (most, least, size ∙ ap (λ test. cond test 0 whole) nonzero, long) in
+    let first : leb (length (segment version text)) (capacity version level * 8) ≡ false =
+      grind only more-bits in
+    ap (λ test. test && ltb (length text) (2 ^ length_bits (mode_of text) version)) first
+
+none-from : (tries version : ℕ) (level : Level) (text : List ℕ)
+    → 0 < version
+    → version + tries ≤ 41
+    → 8000 < length text
+    → smallest_from tries version level text ≡ none
+none-from zero version level text _ _ _ = refl
+none-from (suc tries) version level text more less long =
+    ap (λ test. cond test (some version) (smallest_from tries (suc version) level text))
+      (too-long version level text more (omega only less) long)
+    ∙ none-from tries (suc version) level text omega (omega only less) long
+
+-- How the code tells whether a text fits.
+
+pub size-of-none :
+    (version : ℕ) (text : List ℕ) → length text ≡ 0 → 0 ≡ length (segment version text)
+size-of-none version text empty =
+    let zero-long : eqb (length text) 0 ≡ true = grind only empty in
+    sym (
+      length-segment version text
+      ∙ ap
+          (λ test.
+            cond test 0
+              (4 + length_bits (mode_of text) version + length (body (mode_of text) text)))
+          zero-long)
+
+pub size-of-some : (version : ℕ) (text : List ℕ) {mode : Mode} {count size : ℕ}
+    → mode ≡ mode_of text
+    → count ≡ length_bits mode version
+    → size ≡ length (body mode text)
+    → (length text ≡ 0 → ⊥)
+    → 4 + count + size ≡ length (segment version text)
+size-of-some version text {mode} {count} {size} same counted sized some-letters =
+    let whole : 4 + count + size
+        ≡ 4 + length_bits (mode_of text) version + length (body (mode_of text) text) =
+      ap (λ n. 4 + n + size) (counted ∙ ap (λ mode. length_bits mode version) same)
+      ∙ ap (λ n. 4 + length_bits (mode_of text) version + n)
+          (sized ∙ ap (λ mode. length (body mode text)) same) in
+    let nonzero : eqb (length text) 0 ≡ false = grind only some-letters in
+    whole
+    ∙ sym (
+        length-segment version text
+        ∙ ap
+            (λ test.
+              cond test 0
+                (4 + length_bits (mode_of text) version + length (body (mode_of text) text)))
+            nonzero)
+
+pub fits-if : (version : ℕ) (level : Level) (text : List ℕ)
+    → length (segment version text) ≤ capacity version level * 8
+    → length text < 2 ^ length_bits (mode_of text) version
+    → fits version level text ≡ true
+fits-if version level text room short = grind only (room, short)
+
+pub unfit-if-long : (version : ℕ) (level : Level) (text : List ℕ)
+    → capacity version level * 8 < length (segment version text)
+    → fits version level text ≡ false
+unfit-if-long version level text long = grind only long
+
+pub unfit-if-many : (version : ℕ) (level : Level) (text : List ℕ)
+    → 2 ^ length_bits (mode_of text) version ≤ length text
+    → fits version level text ≡ false
+unfit-if-many version level text many = grind only many
+
+pub none-fits : (level : Level) (text : List ℕ) → 8000 < length text → smallest level text ≡ none
+none-fits level text long = none-from 40 1 level text omega omega long
+
+pub smallest-here : (version : ℕ) (level : Level) (text : List ℕ)
+    → version < 41
+    → fits version level text ≡ true
+    → smallest_from (41 - version) version level text ≡ some version
+smallest-here version level text less fit =
+    ap (λ tries. smallest_from tries version level text) (one-less version less)
+    ∙ ap (λ test. cond test (some version) (smallest_from (40 - version) (suc version) level text))
+        fit
+  where
+    one-less : (n : ℕ) → n < 41 → 41 - n ≡ suc (40 - n)
+    one-less n small = omega
+
+pub smallest-later : (version : ℕ) (level : Level) (text : List ℕ)
+    → version < 41
+    → fits version level text ≡ false
+    → smallest_from (41 - version) version level text
+      ≡ smallest_from (41 - (version + 1)) (version + 1) level text
+smallest-later version level text less unfit =
+    ap (λ tries. smallest_from tries version level text) (one-less version less)
+    ∙ ap (λ test. cond test (some version) (smallest_from (40 - version) (suc version) level text))
+        unfit
+    ∙ ap (λ tries. smallest_from tries (suc version) level text) (rest version)
+    ∙ ap (λ next. smallest_from (41 - (version + 1)) next level text) (after version)
+  where
+    one-less : (n : ℕ) → n < 41 → 41 - n ≡ suc (40 - n)
+    one-less n small = omega
+
+    rest : (n : ℕ) → 40 - n ≡ 41 - (n + 1)
+    rest n = omega
+
+    after : (n : ℕ) → suc n ≡ n + 1
+    after n = omega
+
+pub between : (tries version : ℕ) (level : Level) (text : List ℕ) (found : ℕ)
+    → smallest_from tries version level text ≡ some found
+    → version ≤ found × found < version + tries
+between zero version level text found is = absurd cc
+between (suc tries) version level text found is =
+    go (fits version level text) (between tries (suc version) level text found) is
+  where
+    go : (fit : Bool)
+        → (smallest_from tries (suc version) level text ≡ some found
+            → suc version ≤ found × found < suc version + tries)
+        → cond fit (some version) (smallest_from tries (suc version) level text) ≡ some found
+        → version ≤ found × found < version + suc tries
+    go true _ here = let same : version ≡ found = cc only here in (omega only same, omega only same)
+    go false further later = let it = further later in (omega only it.0, omega only it.1)
+
+-- ---- Blocks
+
+others-drop : (round : ℕ) (blocks : List (List ℕ))
+    → others (map (drop round) blocks) ≡ map (drop (round + 1)) blocks
+others-drop round [] = refl
+others-drop round (block ∷ blocks) =
+    front (drop round block) (map (drop round) blocks)
+    ∙ ap (λ first. first ∷ others (map (drop round) blocks)) (drop-drop 1 round block)
+    ∙ ap (λ rest. drop (round + 1) block ∷ rest) (others-drop round blocks)
+  where
+    front : (block : List ℕ) (blocks : List (List ℕ))
+        → others (block ∷ blocks) ≡ drop 1 block ∷ others blocks
+    front [] blocks = refl
+    front (_ ∷ _) blocks = refl
+
+pub drop-nothing : (blocks : List (List ℕ)) → map (drop 0) blocks ≡ blocks
+drop-nothing [] = refl
+drop-nothing (block ∷ blocks) = ap (λ rest. block ∷ rest) (drop-nothing blocks)
+
+pub weave-next : (round rounds : ℕ) (blocks : List (List ℕ))
+    → round < rounds
+    → weave (rounds - round) (map (drop round) blocks)
+      ≡ firsts (map (drop round) blocks)
+        ++ weave (rounds - (round + 1)) (map (drop (round + 1)) blocks)
+weave-next round rounds blocks less =
+    ap (λ count. weave count (map (drop round) blocks)) (one-less round rounds less)
+    ∙ ap (λ rest. firsts (map (drop round) blocks) ++ weave (rounds - (round + 1)) rest)
+        (others-drop round blocks)
+  where
+    one-less : (i n : ℕ) → i < n → n - i ≡ suc (n - (i + 1))
+    one-less i n small = omega
+
+drop-replicate-one :
+    (i count b : ℕ) → i < count → drop i (replicate count b) ≡ b ∷ drop (suc i) (replicate count b)
+unfolding replicate
+drop-replicate-one i zero b small = absurd omega
+drop-replicate-one zero (suc count) b small = refl
+drop-replicate-one (suc i) (suc count) b small = drop-replicate-one i count b (omega only small)
+
+none-left : (n : ℕ) → ltb n 0 ≡ false
+none-left n = grind
+
+some-left : (n : ℕ) → ltb 0 (suc n) ≡ true
+some-left n = grind
+
+drop-replicates : (i first second a b : ℕ)
+    → i < first + second
+    → drop i (replicate first a ++ replicate second b)
+      ≡ cond (ltb i first) a b ∷ drop (suc i) (replicate first a ++ replicate second b)
+unfolding replicate
+drop-replicates i zero second a b small =
+    drop-replicate-one i second b (omega only small)
+    ∙ ap (λ test. cond test a b ∷ drop (suc i) (replicate second b)) (sym (none-left i))
+drop-replicates zero (suc first) second a b small =
+    ap (λ test. cond test a b ∷ (replicate first a ++ replicate second b)) (sym (some-left first))
+drop-replicates (suc i) (suc first) second a b small =
+    drop-replicates i first second a b (omega only small)
+    ∙ ap (λ size. size ∷ drop (suc i) (replicate first a ++ replicate second b))
+        (ap (λ test. cond test a b) (same i first))
+  where
+    same : (i n : ℕ) → ltb i n ≡ ltb (suc i) (suc n)
+    same i n = grind
+
+abbrev some-in-each : (version : ℕ) → Bool
+some-in-each version =
+    ltb 0 (block_count version low)
+    && (ltb 0 (block_count version medium)
+        && (ltb 0 (block_count version quartile) && ltb 0 (block_count version high)))
+
+pub some-blocks :
+    (version : ℕ) (level : Level) → 0 < version → version < 41 → 0 < block_count version level
+unfolding all
+some-blocks version level more less =
+    let at : Level → Bool = λ level. ltb 0 (block_count version level) in
+    let first =
+      both (at low) (at medium && (at quartile && at high))
+        (each-version some-in-each refl version more less) in
+    let second = both (at medium) (at quartile && at high) first.1 in
+    let third = both (at quartile) (at high) second.1 in go level first.0 second.0 third.0 third.1
+  where
+    go : (level : Level)
+        → ltb 0 (block_count version low) ≡ true
+        → ltb 0 (block_count version medium) ≡ true
+        → ltb 0 (block_count version quartile) ≡ true
+        → ltb 0 (block_count version high) ≡ true
+        → 0 < block_count version level
+    go low is _ _ _ = grind only is
+    go medium _ is _ _ = grind only is
+    go quartile _ _ is _ = grind only is
+    go high _ _ _ is = grind only is
+
+pub length-data_lengths : (version : ℕ) (level : Level)
+    → 0 < block_count version level
+    → length (data_lengths version level) ≡ block_count version level
+length-data_lengths version level more =
+    let count = block_count version level in
+    let long = long_count version level in
+    let short = short_length version level in
+    let below : long < count = omega in
+    length-append (replicate (count - long) short) (replicate long (suc short))
+    ∙ ap (λ size. size + length (replicate long (suc short)))
+        (length-replicate (count - long) short)
+    ∙ ap (λ size. count - long + size) (length-replicate long (suc short))
+    ∙ omega only below
+
+-- The code takes less if the message ends, and the specification says the same by `take`.
+pub split-next : (version : ℕ) (level : Level) (i size : ℕ) (left : List ℕ)
+    → 0 < block_count version level
+    → i < block_count version level
+    → size ≡ cond
+        (ltb i (block_count version level - long_count version level))
+        (short_length version level)
+        (short_length version level + 1)
+    → split (drop i (data_lengths version level)) left
+      ≡ take size left ∷ split (drop (i + 1) (data_lengths version level)) (drop size left)
+split-next version level i size left more less is =
+    let count = block_count version level in
+    let long = long_count version level in
+    let short = short_length version level in
+    let below : long < count = omega in
+    ap (λ lengths. split lengths left)
+      (drop-replicates i (count - long) long short (suc short) (omega only (less, below)))
+    ∙ ap
+        (λ size.
+          take size left ∷ split (drop (suc i) (data_lengths version level)) (drop size left))
+        (ap (λ last. cond (ltb i (count - long)) short last) (after short) ∙ sym is)
+    ∙ ap (λ next. take size left ∷ split (drop next (data_lengths version level)) (drop size left))
+        (after i)
+  where
+    after : (n : ℕ) → suc n ≡ n + 1
+    after n = omega
+
+pub take-less :
+    (size : ℕ) (list : List ℕ) → length list ≤ size → take (length list) list ≡ take size list
+take-less size list less = take_of_length-le list omega ∙ sym (take_of_length-le list less)
+
+pub map-more : (count : ℕ) (blocks : List (List ℕ)) (block : List ℕ)
+    → map (parity count) (blocks ++ [ block ]) ≡ map (parity count) blocks ++ [ parity count block ]
+map-more count [] block = refl
+map-more count (first ∷ blocks) block =
+    ap (λ rest. parity count first ∷ rest) (map-more count blocks block)
+
+-- Once every block is there, no length is left.
+pub split-done : (version : ℕ) (level : Level) (i : ℕ) (left : List ℕ)
+    → 0 < block_count version level
+    → block_count version level ≤ i
+    → split (drop i (data_lengths version level)) left ≡ []
+split-done version level i left more over =
+    ap (λ lengths. split lengths left)
+      (drop_of_length-le (data_lengths version level)
+        (omega only (length-data_lengths version level more, over)))
+
+pub drop-less :
+    (size : ℕ) (list : List ℕ) → length list ≤ size → drop (length list) list ≡ drop size list
+drop-less size list less = drop_of_length-le list omega ∙ sym (drop_of_length-le list less)
+
+-- ---- The picture
+
+pub row-next : (wide x : ℕ) (shades : ℕ → Bool)
+    → x < wide
+    → row (wide - x) x shades ≡ shades x ∷ row (wide - (x + 1)) (x + 1) shades
+row-next wide x shades less =
+    ap (λ count. row count x shades) (one-less x wide less)
+    ∙ ap (λ next. shades x ∷ row (wide - (x + 1)) next shades) (after x)
+  where
+    one-less : (i n : ℕ) → i < n → n - i ≡ suc (n - (i + 1))
+    one-less i n small = omega
+
+    after : (n : ℕ) → suc n ≡ n + 1
+    after n = omega
+
+pub rows-next : (count wide y : ℕ) (shades : ℕ → ℕ → Bool)
+    → y < count
+    → rows (count - y) wide y shades
+      ≡ row wide 0 (λ x. shades x y) ++ rows (count - (y + 1)) wide (y + 1) shades
+rows-next count wide y shades less =
+    ap (λ left. rows left wide y shades) (one-less y count less)
+    ∙ ap (λ next. row wide 0 (λ x. shades x y) ++ rows (count - (y + 1)) wide next shades) (after y)
+  where
+    one-less : (i n : ℕ) → i < n → n - i ≡ suc (n - (i + 1))
+    one-less i n small = omega
+
+    after : (n : ℕ) → suc n ≡ n + 1
+    after n = omega
+
+-- ---- The remainder over bits
+
+-- If the highest bit is there, the divisor takes it away. Otherwise there is room for one more.
+pub checked-next : (highest divisor above : ℕ)
+    → 2 ^ highest * 2 ≤ divisor
+    → divisor < 2 ^ highest * 4
+    → above < 2 ^ highest * 2
+    → bit_xor (above * 2) (above / 2 ^ highest * divisor) < 2 ^ highest * 2
+checked-next highest divisor above least most small = go (ltb above (2 ^ highest)) refl
+  where
+    top : ℕ
+    top = 2 ^ highest
+
+    double : 2 ^ suc highest ≡ top * 2
+    double = pow-suc 2 highest
+
+    one : (n : ℕ) → top * 2 ≤ n → n < top * 4 → n / 2 ^ suc highest ≡ 1
+    one n from to =
+        div-eq_of_lt-le (2 ^ suc highest) (omega only (from, double)) (omega only (to, double))
+
+    go : (is_less : Bool)
+        → ltb above top ≡ is_less
+        → bit_xor (above * 2) (above / top * divisor) < top * 2
+    go true is =
+        let less : above < top = grind only is in
+        let none : above / top ≡ 0 = div-eq_of_lt less in
+        let same : bit_xor (above * 2) (above / top * divisor) ≡ above * 2 =
+          ap (λ factor. bit_xor (above * 2) (factor * divisor)) none
+          ∙ ap (bit_xor (above * 2)) (zero-mul divisor)
+          ∙ bit_xor-zero (above * 2) in
+        omega only (same, less)
+    go false is =
+        let over : top ≤ above = grind only is in
+        let once : above / top ≡ 1 = div-eq_of_lt-le top (omega only over) (omega only small) in
+        let same : bit_xor (above * 2) (above / top * divisor) ≡ bit_xor (above * 2) divisor =
+          ap (λ factor. bit_xor (above * 2) (factor * divisor)) once
+          ∙ ap (bit_xor (above * 2)) (one-mul divisor) in
+        let gone : bit_xor (above * 2) divisor / 2 ^ suc highest ≡ 0 =
+          bit_xor-div-two-pow (suc highest) (above * 2) divisor
+          ∙ ap (λ n. bit_xor n (divisor / 2 ^ suc highest))
+              (one (above * 2) (omega only over) (omega only small))
+          ∙ ap (bit_xor 1) (one divisor least most) in
+        let under : bit_xor (above * 2) divisor < 2 ^ suc highest * 1 = grind only gone in
+        omega only (same, under, double)
+
+pub get-of-found : (list : List Bool) (at : ℕ) (value : Bool)
+    → get_elem? list at ≡ some value
+    → get_or list at false ≡ value
+get-of-found [] at value found = absurd cc
+get-of-found (first ∷ rest) zero value found = cc only found
+get-of-found (first ∷ rest) (suc at) value found = get-of-found rest at value found
+
+pub get-past : (list : List Bool) (at : ℕ) → length list ≤ at → get_or list at false ≡ false
+get-past [] at over = refl
+get-past (first ∷ rest) zero over = absurd omega
+get-past (first ∷ rest) (suc at) over = get-past rest at (omega only over)

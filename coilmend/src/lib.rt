@@ -1,0 +1,11 @@
+//! Reed-Solomon codes over bytes, as QR codes use them. Each function equals its definition in `specs/`.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod code;
+pub mod field;
+pub mod gaps;
+
+#[cfg(test)]
+mod tests;

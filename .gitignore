@@ -2,3 +2,4 @@
 /user.bazelrc
 /MODULE.bazel.lock
 __pycache__/
+/tests/oracle/target/

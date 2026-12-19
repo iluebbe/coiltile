@@ -1,0 +1,19 @@
+//! QR codes from ISO/IEC 18004, with a proof that a reader gets the text back.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod bits;
+mod blocks;
+mod code;
+mod penalty;
+mod picture;
+mod stream;
+mod text;
+mod version;
+
+pub use code::{Code, encode};
+pub use version::Level;
+
+#[cfg(test)]
+mod tests;

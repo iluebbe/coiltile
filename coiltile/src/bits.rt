@@ -1,0 +1,36 @@
+//! Numbers as bits, and bits as bytes. The highest bit comes first.
+
+ghost { use Rattle.coiltile.specs.Bits as twin };
+
+/// Appends the last `count` bits of a number.
+pub fn push_bits(bits: &mut Vec<bool>, count: u8, number: u32)
+    ensures { bits.new ≡ bits.old ++ twin.bits count number }
+{
+    if count > 0 {
+        push_bits(bits, count - 1, number / 2);
+        bits.push(number % 2 == 1);
+    }
+}
+
+pub fn push_bytes(bits: &mut Vec<bool>, bytes: &[u8])
+    ensures { bits.new ≡ bits.old ++ twin.bits_of bytes.now }
+{
+    for &byte in bytes {
+        push_bits(bits, 8, byte as u32);
+    }
+}
+
+/// Leaves out the last bits if they don't fill a byte.
+pub fn bytes_of(bits: &[bool]) -> Vec<u8>
+    ensures { result ≡ twin.bytes_of bits.now }
+{
+    let mut bytes = Vec::new();
+    let mut left = bits;
+    'bytes: while let [a, b, c, d, e, f, g, h, rest @ ..] = left {
+        let upper = *a as u8 * 8 + *b as u8 * 4 + *c as u8 * 2 + *d as u8;
+        let lower = *e as u8 * 8 + *f as u8 * 4 + *g as u8 * 2 + *h as u8;
+        bytes.push(upper * 16 + lower);
+        left = rest;
+    }
+    bytes
+}

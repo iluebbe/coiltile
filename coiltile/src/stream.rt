@@ -1,0 +1,103 @@
+//! From a text to the bytes of data.
+
+use crate::bits::{bytes_of, push_bits};
+use crate::text::{Mode, body_length, mode_of, push_body};
+use crate::version::{Level, capacity};
+
+ghost { use Rattle.coiltile.specs.Stream as twin };
+ghost { use Rattle.coiltile.specs.Version as sizes };
+
+fn indicator(mode: Mode) -> u32
+    ensures { result ≡ twin.indicator mode }
+{
+    match mode {
+        Mode::Digits => 1,
+        Mode::Symbols => 2,
+        Mode::Bytes => 4,
+    }
+}
+
+/// How many bits say how long the text is.
+fn length_bits(mode: Mode, version: u8) -> u8
+    ensures value { result ≡ twin.length_bits mode version }
+    ensures small { result < 17 }
+{
+    match mode {
+        Mode::Digits => if version < 10 { 10 } else if version < 27 { 12 } else { 14 },
+        Mode::Symbols => if version < 10 { 9 } else if version < 27 { 11 } else { 13 },
+        Mode::Bytes => if version < 10 { 8 } else { 16 },
+    }
+}
+
+/// The smallest version that the text fits in.
+pub fn smallest(text: &[u8], level: Level) -> Option<u8>
+    ensures { result ≡ twin.smallest level text.now }
+{
+    if text.len() > 8000 {
+        return None;
+    }
+    let mode = mode_of(text);
+    let body = body_length(mode, text.len());
+    let mut version = 1;
+    'versions: while version < 41 {
+        let bits = length_bits(mode, version);
+        let size = if text.len() == 0 { 0 } else { 4 + bits as usize + body };
+        if size <= capacity(version, level) * 8 && text.len() < 1 << bits {
+            return Some(version);
+        }
+        version += 1;
+    }
+    None
+}
+
+/// The data of a code, with what fills up the rest of it.
+pub fn write(version: u8, level: Level, text: &[u8]) -> Vec<u8>
+    requires version { 0 < version × version < 41 }
+    requires fits { twin.fits version level text.now ≡ true }
+    ensures { result ≡ twin.write version level text.now }
+{
+    let size = capacity(version, level);
+    let mut bits = Vec::new();
+    push_segment(&mut bits, version, text);
+    close(&mut bits, size * 8);
+    let mut data = bytes_of(&bits);
+    fill(&mut data, size);
+    data
+}
+
+fn push_segment(bits: &mut Vec<bool>, version: u8, text: &[u8])
+    requires { length text.now < 65536 }
+    ensures { bits.new ≡ bits.old ++ twin.segment version text.now }
+{
+    if text.len() > 0 {
+        let mode = mode_of(text);
+        push_bits(bits, 4, indicator(mode));
+        push_bits(bits, length_bits(mode, version), text.len() as u32);
+        push_body(bits, mode, text);
+    }
+}
+
+/// Four zeros end it, or fewer if there is no room, and more fill up the last byte.
+fn close(bits: &mut Vec<bool>, size: usize)
+    requires { length bits.old ≤ size }
+    ensures { bits.new ≡ twin.close (size - length bits.old) bits.old }
+{
+    let room = size - bits.len();
+    let zeros = if room < 4 { room } else { 4 + (8 - (bits.len() % 8 + 4) % 8) % 8 };
+    'zeros: for _ in 0..zeros {
+        bits.push(false);
+    }
+}
+
+fn fill(data: &mut Vec<u8>, size: usize)
+    ensures { data.new ≡ twin.fill size data.old }
+{
+    let mut now = 236;
+    let mut next = 17;
+    'filler: while data.len() < size {
+        data.push(now);
+        let last = now;
+        now = next;
+        next = last;
+    }
+}

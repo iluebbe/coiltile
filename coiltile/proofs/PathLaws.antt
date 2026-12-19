@@ -1,0 +1,148 @@
+-- The path through a picture stays inside, and comes to no module twice.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.coiltile.specs.Picture use path, side, strip, strips
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub Place : Type 0
+Place = ℕ × ℕ
+
+abbrev pub Each : (Place → Type 0) → List Place → Type 0
+Each _ [] = Unit {0}
+Each P (p ∷ places) = P p × Each P places
+
+abbrev pub Apart : Place → Place → Type 0
+Apart p q = p.0 ≡ q.0 → p.1 ≡ q.1 → ⊥
+
+abbrev pub Distinct : List Place → Type 0
+Distinct [] = Unit {0}
+Distinct (p ∷ places) = Each (Apart p) places × Distinct places
+
+pub each-map : {P Q : Place → Type 0} (places : List Place)
+    → ((p : Place) → P p → Q p)
+    → Each P places
+    → Each Q places
+each-map [] _ _ = record {}
+each-map (p ∷ places) better each = (better p each.0, each-map places better each.1)
+
+each-append : {P : Place → Type 0} (left right : List Place)
+    → Each P left
+    → Each P right
+    → Each P (left ++ right)
+each-append [] right _ each = each
+each-append (_ ∷ left) right each each-right = (each.0, each-append left right each.1 each-right)
+
+distinct-append : (P : Place → Type 0) (left right : List Place)
+    → Distinct left
+    → Distinct right
+    → Each P left
+    → ((p : Place) → P p → Each (Apart p) right)
+    → Distinct (left ++ right)
+distinct-append P [] right _ distinct _ _ = distinct
+distinct-append P (p ∷ left) right distinct distinct-right each apart =
+    (each-append left right distinct.0 (apart p each.0),
+      distinct-append P left right distinct.1 distinct-right each.1 apart)
+
+-- What a strip has left: its rows below `count` on the way up, and the last `count` rows on the way down.
+abbrev InStrip : (count wide right : ℕ) (is_up : Bool) → Place → Type 0
+InStrip count wide right true p = right ≤ p.0 + 1 × p.0 ≤ right × p.1 < count
+InStrip count wide right false p = right ≤ p.0 + 1 × p.0 ≤ right × wide ≤ p.1 + count × p.1 < wide
+
+in-more : (count wide right : ℕ) (is_up : Bool) (p : Place)
+    → InStrip count wide right is_up p
+    → InStrip (suc count) wide right is_up p
+in-more count wide right true p it = (it.0, it.1, omega only it.2)
+in-more count wide right false p it = (it.0, it.1, omega only it.2, it.3)
+
+strip-in : (count wide right : ℕ) (is_up : Bool)
+    → count ≤ wide
+    → Each (InStrip count wide right is_up) (strip count wide right is_up)
+strip-in zero wide right is_up _ = record {}
+strip-in (suc count) wide right true small = ((omega, omega, omega), ((omega, omega, omega),
+    each-map (strip count wide right true) (in-more count wide right true)
+      (strip-in count wide right true (omega only small))))
+strip-in (suc count) wide right false small = ((omega, omega, omega only small, omega only small),
+    ((omega, omega, omega only small, omega only small),
+    each-map (strip count wide right false) (in-more count wide right false)
+      (strip-in count wide right false (omega only small))))
+
+strip-distinct : (count wide right : ℕ) (is_up : Bool)
+    → count ≤ wide
+    → 0 < right
+    → Distinct (strip count wide right is_up)
+strip-distinct zero wide right is_up _ _ = record {}
+strip-distinct (suc count) wide right true small wide-enough =
+    let rest = strip count wide right true in
+    let inside = strip-in count wide right true (omega only small) in
+    ((λ same _. omega only (same, wide-enough),
+        each-map rest (λ p it _ same. omega only (same, it.2)) inside),
+      (each-map rest (λ p it _ same. omega only (same, it.2)) inside,
+      strip-distinct count wide right true (omega only small) wide-enough))
+strip-distinct (suc count) wide right false small wide-enough =
+    let rest = strip count wide right false in
+    let inside = strip-in count wide right false (omega only small) in
+    ((λ same _. omega only (same, wide-enough),
+        each-map rest (λ p it _ same. omega only (same, it.2, small)) inside),
+      (each-map rest (λ p it _ same. omega only (same, it.2, small)) inside,
+      strip-distinct count wide right false (omega only small) wide-enough))
+
+-- The right one of the two columns that a strip has, and how many columns all strips up to there take.
+
+abbrev right_of : (count : ℕ) → ℕ
+right_of count = cond (ltb count 3) (count * 2 + 1) (count * 2 + 2)
+
+abbrev Within : (count wide : ℕ) → Place → Type 0
+Within count wide p = p.0 < cond (ltb 3 count) (count * 2 + 1) (count * 2) × p.1 < wide
+
+in-within : (count wide right : ℕ) (is_up : Bool) (p : Place)
+    → right ≡ right_of count
+    → InStrip wide wide right is_up p
+    → Within (suc count) wide p
+in-within count wide right true p is it = (grind only (is, it.1), it.2)
+in-within count wide right false p is it = (grind only (is, it.1), it.3)
+
+within-more : (count wide : ℕ) (p : Place) → Within count wide p → Within (suc count) wide p
+within-more count wide p it = (grind only it.0, it.1)
+
+strips-within : (count wide : ℕ) → Each (Within count wide) (strips count wide)
+strips-within zero wide = record {}
+strips-within (suc count) wide =
+    let right = right_of count in
+    let is_up = eqb (count % 2) 1 in
+    each-append (strip wide wide right is_up) (strips count wide)
+      (each-map (strip wide wide right is_up) (λ p. in-within count wide right is_up p refl)
+        (strip-in wide wide right is_up omega))
+      (each-map (strips count wide) (within-more count wide) (strips-within count wide))
+
+strip-left : (count wide right : ℕ) (is_up : Bool) (p : Place)
+    → InStrip count wide right is_up p
+    → right ≤ p.0 + 1
+strip-left count wide right true p it = it.0
+strip-left count wide right false p it = it.0
+
+strips-distinct : (count wide : ℕ) → Distinct (strips count wide)
+strips-distinct zero wide = record {}
+strips-distinct (suc count) wide =
+    let right = right_of count in
+    let is_up = eqb (count % 2) 1 in
+    distinct-append (λ p. right ≤ p.0 + 1) (strip wide wide right is_up) (strips count wide)
+      (strip-distinct wide wide right is_up omega grind) (strips-distinct count wide)
+      (each-map (strip wide wide right is_up) (strip-left wide wide right is_up)
+        (strip-in wide wide right is_up omega))
+      λ p far.
+        each-map (strips count wide) (λ q it same _. grind only (same, far, it.0))
+          (strips-within count wide)
+
+abbrev pub Inside : (version : ℕ) → Place → Type 0
+Inside version p = p.0 < side version × p.1 < side version
+
+pub path-inside : (version : ℕ) → Each (Inside version) (path version)
+path-inside version =
+    each-map (path version) (λ p it. (grind only it.0, it.1))
+      (strips-within (2 * version + 8) (side version))
+
+pub path-distinct : (version : ℕ) → Distinct (path version)
+path-distinct version = strips-distinct (2 * version + 8) (side version)

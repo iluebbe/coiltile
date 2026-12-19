@@ -2,16 +2,13 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌
 from Rattle.coiltile.specs.Bits use bits, bits_of, number
+pub from Rattle.coiltile.types use
+    Bytes as bytes, Digits as digits, Symbols as symbols, text-Mode as Mode
 from native.Bool use eqb, leb, ltb
 from native.List use get_or
 from std.Bool use Bool, cond, true, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
-
-pub data Mode : Type 0 where
-  digits : Mode
-  symbols : Mode
-  bytes : Mode
 
 abbrev pub is_digit : ℕ → Bool
 is_digit c = leb 48 c && ltb c 58

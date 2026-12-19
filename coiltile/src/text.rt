@@ -1,0 +1,141 @@
+//! The three ways to write text.
+
+use crate::bits::push_bits;
+
+ghost { use Rattle.coiltile.specs.Text as twin };
+
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Digits,
+    /// 0 to 9, A to Z, the space, and $%*+-./:
+    Symbols,
+    Bytes,
+}
+
+/// The first way that can write all of the text, which is also the shortest.
+pub fn mode_of(text: &[u8]) -> Mode
+    ensures { result ≡ twin.mode_of text.now }
+{
+    if are_digits(text) {
+        Mode::Digits
+    } else if are_symbols(text) {
+        Mode::Symbols
+    } else {
+        Mode::Bytes
+    }
+}
+
+fn are_digits(text: &[u8]) -> bool
+    ensures { result ≡ twin.all twin.is_digit text.now }
+{
+    for &byte in text {
+        if byte < 48 || byte >= 58 {
+            return false;
+        }
+    }
+    true
+}
+
+fn are_symbols(text: &[u8]) -> bool
+    ensures { result ≡ twin.all twin.is_symbol text.now }
+{
+    for &byte in text {
+        if symbol_value(byte).is_none() {
+            return false;
+        }
+    }
+    true
+}
+
+fn symbol_value(byte: u8) -> Option<u8>
+    ensures { result ≡ twin.symbol_value byte }
+{
+    match byte {
+        48..=57 => Some(byte - 48),
+        65..=90 => Some(byte - 55),
+        b' ' => Some(36),
+        b'$' => Some(37),
+        b'%' => Some(38),
+        b'*' => Some(39),
+        b'+' => Some(40),
+        b'-' => Some(41),
+        b'.' => Some(42),
+        b'/' => Some(43),
+        b':' => Some(44),
+        _ => None,
+    }
+}
+
+/// How many bits `push_body` appends.
+pub fn body_length(mode: Mode, count: usize) -> usize
+    requires { count ≤ 8000 }
+    ensures { (text : List ℕ) → length text ≡ count → result ≡ length (twin.body mode text) }
+{
+    match mode {
+        Mode::Digits => {
+            let last = match count % 3 {
+                0 => 0,
+                1 => 4,
+                _ => 7,
+            };
+            count / 3 * 10 + last
+        }
+        Mode::Symbols => count / 2 * 11 + count % 2 * 6,
+        Mode::Bytes => count * 8,
+    }
+}
+
+pub fn push_body(bits: &mut Vec<bool>, mode: Mode, text: &[u8])
+    ensures { bits.new ≡ bits.old ++ twin.body mode text.now }
+{
+    match mode {
+        Mode::Digits => push_digits(bits, text),
+        Mode::Symbols => push_symbols(bits, text),
+        Mode::Bytes => crate::bits::push_bytes(bits, text),
+    }
+}
+
+fn push_digits(bits: &mut Vec<bool>, text: &[u8])
+    ensures { bits.new ≡ bits.old ++ twin.digit_bits text.now }
+{
+    let mut left = text;
+    'digits: while let [a, b, c, rest @ ..] = left {
+        push_bits(bits, 10, digit(*a) * 100 + digit(*b) * 10 + digit(*c));
+        left = rest;
+    }
+    match left {
+        [a, b] => push_bits(bits, 7, digit(*a) * 10 + digit(*b)),
+        [a] => push_bits(bits, 4, digit(*a)),
+        _ => {}
+    }
+}
+
+fn digit(byte: u8) -> u32
+    ensures value { result ≡ byte - 48 }
+    ensures small { result < 256 }
+{
+    if byte < 48 { 0 } else { byte as u32 - 48 }
+}
+
+fn push_symbols(bits: &mut Vec<bool>, text: &[u8])
+    ensures { bits.new ≡ bits.old ++ twin.symbol_bits text.now }
+{
+    let mut left = text;
+    'symbols: while let [a, b, rest @ ..] = left {
+        push_bits(bits, 11, symbol(*a) * 45 + symbol(*b));
+        left = rest;
+    }
+    if let [a] = left {
+        push_bits(bits, 6, symbol(*a));
+    }
+}
+
+fn symbol(byte: u8) -> u32
+    ensures value { result ≡ twin.value_or_0 (twin.symbol_value byte) }
+    ensures small { result < 256 }
+{
+    match symbol_value(byte) {
+        Some(value) => value as u32,
+        None => 0,
+    }
+}

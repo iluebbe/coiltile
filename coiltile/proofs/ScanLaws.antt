@@ -1,0 +1,252 @@
+-- A reader gets the text back from the picture.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.coilmend.specs.Bytes use AreBytes
+from Rattle.coiltile.crate.proofs.BitsLaws use bytes-first, length-bits, value-bits
+from Rattle.coiltile.crate.proofs.BlocksLaws use decode-encode, encode-bytes, length-encode
+from Rattle.coiltile.crate.proofs.DrawLaws use
+    collect-draw, draw-keeps, free_count, length-rows, padded, rows-at
+from Rattle.coiltile.crate.proofs.EachLaws use all, both, each-version
+from Rattle.coiltile.crate.proofs.PathLaws use Place, each-map, path-distinct, path-inside
+from Rattle.coiltile.specs.Bits use bits, bits_of, bytes_of, next, pack
+from Rattle.coiltile.specs.Blocks use decode, encode
+from Rattle.coiltile.specs.Picture use
+    Always, Format, Free, Part, Version, bit_of, format_number, is_free, part, path, patterns,
+    picture, shade, side
+from Rattle.coiltile.specs.Reader use
+    collect, format_from, format_places, module_at, number_at, scan, scan_as
+from Rattle.coiltile.specs.Stream use fits
+from Rattle.coiltile.specs.Version use Level, high, low, medium, modules, quartile
+from native.Bool use eqb, ltb
+from native.List use drop, length, length-append
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- What holds for each version
+
+pub free-modules :
+    (version : ℕ) → 0 < version → version < 41 → free_count version (path version) ≡ modules version
+unfolding all
+free-modules version some-version small =
+    grind only
+      (each-version (λ v. eqb (free_count v (path v)) (modules v)) refl version some-version small)
+
+-- ---- Modules of the patterns stay as they were drawn
+
+pattern-at : (version : ℕ) (level : Level) (mask x y : ℕ)
+    → x < side version
+    → y < side version
+    → module_at (side version) (patterns version level mask) x y
+      ≡ shade version level mask (part version x y)
+pattern-at version level mask x y small small-row =
+    rows-at (side version) (side version) 0 y x (λ x y. shade version level mask (part version x y))
+      small small-row
+    ∙ ap (λ row. shade version level mask (part version x row)) (from-zero y)
+  where
+    from-zero : (n : ℕ) → 0 + n ≡ n
+    from-zero n = omega
+
+pub picture-at : (version : ℕ) (level : Level) (mask : ℕ) (codewords : List ℕ) (x y : ℕ)
+    → x < side version
+    → y < side version
+    → is_free (part version x y) ≡ false
+    → module_at (side version) (picture version level mask codewords) x y
+      ≡ shade version level mask (part version x y)
+picture-at version level mask codewords x y small small-row taken =
+    draw-keeps version mask (path version) (bits_of codewords) (patterns version level mask) (x, y)
+      small (path-inside version)
+      (each-map (path version)
+        (λ q _ free same same-row.
+          absurd (differ (sym taken ∙ (λ i. is_free (part version (same i) (same-row i))) ∙ free)))
+        (path-inside version))
+    ∙ pattern-at version level mask x y small small-row
+  where
+    differ : false ≡ true → ⊥
+    differ is = cc only is
+
+-- ---- What says the level and the mask
+
+says : Part → (bit : ℕ) → Bool
+says Free _ = false
+says (Always _) _ = false
+says (Format it) bit = eqb it bit
+says (Version _) _ = false
+
+says-it : (it : Part) (bit : ℕ) → says it bit ≡ true → it ≡ Format bit
+unfolding says
+says-it Free bit is = absurd (cc only is)
+says-it (Always _) bit is = absurd (cc only is)
+says-it (Format it) bit is = ap Format (grind only is)
+says-it (Version _) bit is = absurd (cc only is)
+
+-- Whether those places have these bits of it, in this order.
+all-say : (version : ℕ) → List Place → List ℕ → Bool
+all-say _ [] [] = true
+all-say _ [] (_ ∷ _) = false
+all-say _ (_ ∷ _) [] = false
+all-say version ((x, y) ∷ places) (bit ∷ bits) =
+    (ltb x (side version) && ltb y (side version))
+    && (says (part version x y) bit && all-say version places bits)
+
+number_of : (above number : ℕ) (bits : List ℕ) → ℕ
+number_of above _ [] = above
+number_of above number (bit ∷ bits) = number_of (next above (bit_of number bit)) number bits
+
+number-there :
+    (version : ℕ) (level : Level) (mask : ℕ) (codewords : List ℕ) (above : ℕ) (places : List Place)
+    (bits : List ℕ)
+    → all-say version places bits ≡ true
+    → number_at (side version) above places (picture version level mask codewords)
+      ≡ number_of above (format_number level mask) bits
+unfolding all-say number_of
+number-there version level mask codewords above [] [] _ = refl
+number-there version level mask codewords above [] (_ ∷ _) are = absurd (cc only are)
+number-there version level mask codewords above (_ ∷ _) [] are = absurd (cc only are)
+number-there version level mask codewords above ((x, y) ∷ places) (bit ∷ bits) are =
+    let parts =
+      both (ltb x (side version) && ltb y (side version))
+        (says (part version x y) bit && all-say version places bits) are in
+    let inside = both (ltb x (side version)) (ltb y (side version)) parts.0 in
+    let here = both (says (part version x y) bit) (all-say version places bits) parts.1 in
+    let is : part version x y ≡ Format bit = says-it (part version x y) bit here.0 in
+    let modules = picture version level mask codewords in
+    let dark : module_at (side version) modules x y ≡ bit_of (format_number level mask) bit =
+      picture-at version level mask codewords x y (grind only inside.0) (grind only inside.1)
+        (ap is_free is)
+      ∙ ap (shade version level mask) is in
+    ap (λ it. number_at (side version) (next above it) places modules) dark
+    ∙ number-there version level mask codewords (next above (bit_of (format_number level mask) bit))
+        places bits here.1
+
+fifteen : List ℕ
+fifteen = [ 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 ]
+
+places-say :
+    (version : ℕ) → 0 < version → version < 41 → all-say version format_places fifteen ≡ true
+unfolding all all-say says fifteen
+places-say version = each-version (λ v. all-say v format_places fifteen) refl version
+
+below-8 : (P : ℕ → Type 0) → P 0 → P 1 → P 2 → P 3 → P 4 → P 5 → P 6 → P 7 → (n : ℕ) → n < 8 → P n
+below-8 P a b c d e f g h zero _ = a
+below-8 P a b c d e f g h (suc zero) _ = b
+below-8 P a b c d e f g h (suc (suc zero)) _ = c
+below-8 P a b c d e f g h (suc (suc (suc zero))) _ = d
+below-8 P a b c d e f g h (suc (suc (suc (suc zero)))) _ = e
+below-8 P a b c d e f g h (suc (suc (suc (suc (suc zero))))) _ = f
+below-8 P a b c d e f g h (suc (suc (suc (suc (suc (suc zero)))))) _ = g
+below-8 P a b c d e f g h (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = h
+below-8 P a b c d e f g h (suc (suc (suc (suc (suc (suc (suc (suc n)))))))) small =
+    absurd (omega only small)
+
+format-read : (level : Level) (mask : ℕ)
+    → mask < 8
+    → format_from (number_of 0 (format_number level mask) fifteen) ≡ some (level, mask)
+unfolding number_of fifteen
+format-read low =
+    below-8 (λ mask. format_from (number_of 0 (format_number low mask) fifteen) ≡ some (low, mask))
+      refl refl refl refl refl refl refl refl
+format-read medium =
+    below-8
+      (λ mask. format_from (number_of 0 (format_number medium mask) fifteen) ≡ some (medium, mask))
+      refl refl refl refl refl refl refl refl
+format-read quartile =
+    below-8
+      (λ mask.
+        format_from (number_of 0 (format_number quartile mask) fifteen) ≡ some (quartile, mask))
+      refl refl refl refl refl refl refl refl
+format-read high =
+    below-8
+      (λ mask. format_from (number_of 0 (format_number high mask) fifteen) ≡ some (high, mask)) refl
+      refl refl refl refl refl refl refl
+
+-- ---- The codewords
+
+length-bits_of : (bytes : List ℕ) → length (bits_of bytes) ≡ 8 * length bytes
+length-bits_of [] = refl
+length-bits_of (byte ∷ rest) =
+    omega only (length-append (bits 8 byte) (bits_of rest), length-bits 8 byte, length-bits_of rest)
+
+padded-more :
+    (bits : List Bool) (more : ℕ) → padded (length bits + more) bits ≡ bits ++ padded more []
+padded-more [] more = ap (λ count. padded count []) (nothing more)
+  where
+    nothing : (n : ℕ) → 0 + n ≡ n
+    nothing n = omega
+padded-more (bit ∷ bits) more =
+    ap (λ count. padded count (bit ∷ bits)) (moved (length bits) more)
+    ∙ ap (λ rest. bit ∷ rest) (padded-more bits more)
+  where
+    moved : (a b : ℕ) → suc a + b ≡ suc (a + b)
+    moved a b = omega
+
+length-padded : (count : ℕ) (bits : List Bool) → length (padded count bits) ≡ count
+length-padded zero bits = refl
+length-padded (suc count) bits = ap suc (length-padded count (drop 1 bits))
+
+pack-short :
+    (room above : ℕ) (stream : List Bool) → length stream ≤ room → pack room above stream ≡ []
+pack-short room above [] _ = refl
+pack-short zero above (bit ∷ stream) few = absurd (omega only few)
+pack-short (suc room) above (bit ∷ stream) few =
+    pack-short room (next above bit) stream (omega only few)
+
+bytes-back : (bytes : List ℕ) (tail : List Bool)
+    → AreBytes bytes
+    → length tail ≤ 7
+    → bytes_of (bits_of bytes ++ tail) ≡ bytes
+bytes-back [] tail _ few = pack-short 7 0 tail few
+bytes-back (byte ∷ rest) tail are few =
+    ap bytes_of (append_assoc (bits 8 byte) (bits_of rest) tail)
+    ∙ bytes-first (bits 8 byte) (bits_of rest ++ tail) (length-bits 8 byte)
+    ∙ ap (λ it. it ∷ bytes_of (bits_of rest ++ tail)) (value-bits 8 byte are.0)
+    ∙ ap (λ more. byte ∷ more) (bytes-back rest tail are.1 few)
+
+pub collect-picture : (version : ℕ) (level : Level) (mask : ℕ) (codewords : List ℕ)
+    → 0 < version
+    → version < 41
+    → AreBytes codewords
+    → length codewords ≡ modules version / 8
+    → bytes_of (collect version mask (path version) (picture version level mask codewords))
+      ≡ codewords
+collect-picture version level mask codewords some-version small are long =
+    let bits = bits_of codewords in
+    let more = modules version % 8 in
+    let count : free_count version (path version) ≡ length bits + more =
+      omega only (free-modules version some-version small, length-bits_of codewords, long) in
+    ap bytes_of (
+      collect-draw version mask (path version) bits (patterns version level mask)
+        (path-inside version) (path-distinct version)
+        (length-rows (side version) (side version) 0
+          λ x y. shade version level mask (part version x y))
+      ∙ ap (λ count. padded count bits) count
+      ∙ padded-more bits more)
+    ∙ bytes-back codewords (padded more []) are (omega only (length-padded more []))
+
+-- ---- The text
+
+pub scan-picture : (version : ℕ) (level : Level) (mask : ℕ) (text : List ℕ)
+    → 0 < version
+    → version < 41
+    → mask < 8
+    → AreBytes text
+    → fits version level text ≡ true
+    → scan (side version) (picture version level mask (encode version level text)) ≡ some text
+scan-picture version level mask text some-version small small-mask are fit =
+    let codewords = encode version level text in
+    let modules = picture version level mask codewords in
+    ap (λ v. scan_as v (format_from (number_at (side version) 0 format_places modules)) modules)
+      (version-back version)
+    ∙ ap (λ number. scan_as version (format_from number) modules)
+        (number-there version level mask codewords 0 format_places fifteen
+          (places-say version some-version small))
+    ∙ ap (λ format. scan_as version format modules) (format-read level mask small-mask)
+    ∙ ap (λ it. decode version level it)
+        (collect-picture version level mask codewords some-version small
+          (encode-bytes version level text)
+          (length-encode version level text some-version small fit))
+    ∙ decode-encode version level text small are fit
+  where
+    version-back : (v : ℕ) → (4 * v + 17 - 17) / 4 ≡ v
+    version-back v = omega

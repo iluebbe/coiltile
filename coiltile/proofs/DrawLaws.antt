@@ -1,0 +1,269 @@
+-- Collecting the bits that were drawn gives them back, and drawing leaves all other modules alone.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌
+from Rattle.coiltile.crate.proofs.PathLaws use Apart, Distinct, Each, Inside, Place, each-map
+from Rattle.coiltile.specs.Picture use draw, first, flips, is_free, part, row, rows, side, turned
+from Rattle.coiltile.specs.Reader use collect, module_at
+from native.List use
+    drop, get_or, get_or-append, get_or-append_right, get_or-set-ne, get_or-set_same, length,
+    length-append, length-set, set
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Where a module is in the list
+
+wider : (n wide : ℕ) → suc n * wide ≡ n * wide + wide
+wider n wide = grind
+
+row-same : (wide y z x u : ℕ) → x < wide → u < wide → y * wide + x ≡ z * wide + u → y ≡ z
+row-same wide zero zero x u _ _ _ = refl
+row-same wide zero (suc z) x u small _ same = absurd (omega only (small, same, wider z wide))
+row-same wide (suc y) zero x u _ small same = absurd (omega only (small, same, wider y wide))
+row-same wide (suc y) (suc z) x u small small-too same =
+    ap suc (row-same wide y z x u small small-too (omega only (same, wider y wide, wider z wide)))
+
+abbrev pub index : (wide : ℕ) → Place → ℕ
+index wide p = p.1 * wide + p.0
+
+pub index-apart :
+    (wide : ℕ) (p q : Place) → p.0 < wide → q.0 < wide → Apart p q → index wide p ≡ index wide q → ⊥
+index-apart wide p q small small-too apart same =
+    let row-is : p.1 ≡ q.1 = row-same wide p.1 q.1 p.0 q.0 small small-too same in
+    apart (omega only (same, ap (λ y. y * wide) row-is)) row-is
+
+pub index-fits : (wide count y x : ℕ) → x < wide → y < count → y * wide + x < count * wide
+index-fits wide zero y x _ small = absurd (omega only small)
+index-fits wide (suc count) zero x small _ = omega only (small, wider count wide)
+index-fits wide (suc count) (suc y) x small small-row =
+    omega only
+      (index-fits wide count y x small (omega only small-row), wider count wide, wider y wide)
+
+-- ---- One module is set
+
+set-here : (wide : ℕ) (modules : List Bool) (x y : ℕ) (bit : Bool)
+    → x < wide
+    → y < wide
+    → length modules ≡ wide * wide
+    → module_at wide (set modules (y * wide + x) bit) x y ≡ bit
+set-here wide modules x y bit small small-row long =
+    get_or-set_same modules (y * wide + x) bit false
+      (omega only (index-fits wide wide y x small small-row, long))
+
+set-there : (wide : ℕ) (modules : List Bool) (p q : Place) (bit : Bool)
+    → p.0 < wide
+    → q.0 < wide
+    → Apart p q
+    → module_at wide (set modules (q.1 * wide + q.0) bit) p.0 p.1 ≡ module_at wide modules p.0 p.1
+set-there wide modules p q bit small small-too apart =
+    get_or-set-ne modules (index wide q) (index wide p) bit false
+      λ same. index-apart wide p q small small-too apart (sym same)
+
+-- ---- Drawing
+
+drawn : (version mask x y : ℕ) (places : List Place) (bits modules : List Bool)
+    → is_free (part version x y) ≡ true
+    → draw version mask ((x, y) ∷ places) bits modules
+      ≡ draw version mask places
+          (drop 1 bits)
+          (set modules (y * side version + x) (turned (flips mask x y) (first bits)))
+drawn version mask x y places bits modules free =
+    ap
+      (λ it.
+        cond it
+          (draw version mask places (drop 1 bits)
+            (set modules (y * side version + x) (turned (flips mask x y) (first bits))))
+          (draw version mask places bits modules))
+      free
+
+skipped : (version mask x y : ℕ) (places : List Place) (bits modules : List Bool)
+    → is_free (part version x y) ≡ false
+    → draw version mask ((x, y) ∷ places) bits modules ≡ draw version mask places bits modules
+skipped version mask x y places bits modules taken =
+    ap
+      (λ it.
+        cond it
+          (draw version mask places (drop 1 bits)
+            (set modules (y * side version + x) (turned (flips mask x y) (first bits))))
+          (draw version mask places bits modules))
+      taken
+
+pub length-draw : (version mask : ℕ) (places : List Place) (bits modules : List Bool)
+    → length (draw version mask places bits modules) ≡ length modules
+length-draw version mask [] bits modules = refl
+length-draw version mask ((x, y) ∷ places) bits modules =
+    go
+      (length-draw version mask places (drop 1 bits)
+        (set modules (y * side version + x) (turned (flips mask x y) (first bits))))
+      (length-draw version mask places bits modules) (is_free (part version x y)) refl
+  where
+    go :
+        (length (
+            draw version mask places
+              (drop 1 bits)
+              (set modules (y * side version + x) (turned (flips mask x y) (first bits))))
+          ≡ length (set modules (y * side version + x) (turned (flips mask x y) (first bits))))
+        → (length (draw version mask places bits modules) ≡ length modules)
+        → (free : Bool) → is_free (part version x y) ≡ free
+        → length (draw version mask ((x, y) ∷ places) bits modules) ≡ length modules
+    go if-drawn _ true is =
+        ap length (drawn version mask x y places bits modules is)
+        ∙ if-drawn
+        ∙ length-set modules (y * side version + x) (turned (flips mask x y) (first bits))
+    go _ if-skipped false is =
+        ap length (skipped version mask x y places bits modules is) ∙ if-skipped
+
+-- A module that no bit is drawn in stays as it is.
+pub draw-keeps : (version mask : ℕ) (places : List Place) (bits modules : List Bool) (p : Place)
+    → p.0 < side version
+    → Each (Inside version) places
+    → Each (λ q. is_free (part version q.0 q.1) ≡ true → Apart p q) places
+    → module_at (side version) (draw version mask places bits modules) p.0 p.1
+      ≡ module_at (side version) modules p.0 p.1
+draw-keeps version mask [] bits modules p _ _ _ = refl
+draw-keeps version mask ((x, y) ∷ places) bits modules p small inside apart =
+    go (λ more now. draw-keeps version mask places more now p small inside.1 apart.1)
+      (is_free (part version x y)) refl
+  where
+    go :
+        ((more now : List Bool)
+          → module_at (side version) (draw version mask places more now) p.0 p.1
+            ≡ module_at (side version) now p.0 p.1)
+        → (free : Bool) → is_free (part version x y) ≡ free
+        → module_at (side version) (draw version mask ((x, y) ∷ places) bits modules) p.0 p.1
+          ≡ module_at (side version) modules p.0 p.1
+    go further true is =
+        let at = y * side version + x in
+        let bit = turned (flips mask x y) (first bits) in
+        ap (λ it. module_at (side version) it p.0 p.1)
+          (drawn version mask x y places bits modules is)
+        ∙ further (drop 1 bits) (set modules at bit)
+        ∙ set-there (side version) modules p (x, y) bit small inside.0.0 (apart.0 is)
+    go further false is =
+        ap (λ it. module_at (side version) it p.0 p.1)
+          (skipped version mask x y places bits modules is)
+        ∙ further bits modules
+
+-- ---- Collecting
+
+abbrev pub free_count : (version : ℕ) → List Place → ℕ
+free_count _ [] = 0
+free_count version ((x, y) ∷ places) =
+    cond (is_free (part version x y)) (suc (free_count version places)) (free_count version places)
+
+-- The first bits of a list that has zeros after its end.
+abbrev pub padded : (count : ℕ) → List Bool → List Bool
+padded zero _ = []
+padded (suc count) bits = first bits ∷ padded count (drop 1 bits)
+
+turned-twice : (is_flipped bit : Bool) → turned is_flipped (turned is_flipped bit) ≡ bit
+turned-twice true true = refl
+turned-twice true false = refl
+turned-twice false bit = refl
+
+abbrev after :
+    (version mask x y : ℕ) (places : List Place) (free : Bool) (modules : List Bool) → List Bool
+after version mask x y places free modules =
+    cond free
+      (turned (flips mask x y) (module_at (side version) modules x y)
+        ∷ collect version mask places modules)
+      (collect version mask places modules)
+
+abbrev counted : (version : ℕ) (places : List Place) (free : Bool) → ℕ
+counted version places free =
+    cond free (suc (free_count version places)) (free_count version places)
+
+pub collect-draw : (version mask : ℕ) (places : List Place) (bits modules : List Bool)
+    → Each (Inside version) places
+    → Distinct places
+    → length modules ≡ side version * side version
+    → collect version mask places (draw version mask places bits modules)
+      ≡ padded (free_count version places) bits
+collect-draw version mask [] bits modules _ _ _ = refl
+collect-draw version mask ((x, y) ∷ places) bits modules inside distinct long =
+    go (λ more now. collect-draw version mask places more now inside.1 distinct.1)
+      (is_free (part version x y)) refl
+  where
+    go :
+        ((more now : List Bool)
+          → length now ≡ side version * side version
+          → collect version mask places (draw version mask places more now)
+            ≡ padded (free_count version places) more)
+        → (free : Bool) → is_free (part version x y) ≡ free
+        → collect version mask ((x, y) ∷ places) (draw version mask ((x, y) ∷ places) bits modules)
+          ≡ padded (free_count version ((x, y) ∷ places)) bits
+    go further true is =
+        let at = y * side version + x in
+        let bit = turned (flips mask x y) (first bits) in
+        let now = draw version mask places (drop 1 bits) (set modules at bit) in
+        let kept : module_at (side version) now x y ≡ bit =
+          draw-keeps version mask places (drop 1 bits) (set modules at bit) (x, y) inside.0.0
+            inside.1 (each-map places (λ q apart _. apart) distinct.0)
+          ∙ set-here (side version) modules x y bit inside.0.0 inside.0.1 long in
+        ap (collect version mask ((x, y) ∷ places)) (drawn version mask x y places bits modules is)
+        ∙ ap (λ free. after version mask x y places free now) is
+        ∙ ap (λ it. turned (flips mask x y) it ∷ collect version mask places now) kept
+        ∙ ap (λ it. it ∷ collect version mask places now)
+            (turned-twice (flips mask x y) (first bits))
+        ∙ ap (λ rest. first bits ∷ rest)
+            (further (drop 1 bits) (set modules at bit) (length-set modules at bit ∙ long))
+        ∙ ap (λ free. padded (counted version places free) bits) (sym is)
+    go further false is =
+        let now = draw version mask places bits modules in
+        ap (collect version mask ((x, y) ∷ places))
+          (skipped version mask x y places bits modules is)
+        ∙ ap (λ free. after version mask x y places free now) is
+        ∙ further bits modules long
+        ∙ ap (λ free. padded (counted version places free) bits) (sym is)
+
+-- ---- All modules, row by row
+
+pub length-row : (count x : ℕ) (shades : ℕ → Bool) → length (row count x shades) ≡ count
+length-row zero x shades = refl
+length-row (suc count) x shades = ap suc (length-row count (suc x) shades)
+
+row-at : (count x i : ℕ) (shades : ℕ → Bool)
+    → i < count
+    → get_or (row count x shades) i false ≡ shades (x + i)
+row-at zero x i shades small = absurd (omega only small)
+row-at (suc count) x zero shades small = ap shades omega
+row-at (suc count) x (suc i) shades small =
+    row-at count (suc x) i shades (omega only small) ∙ ap shades omega
+
+pub length-rows :
+    (count wide y : ℕ) (shades : ℕ → ℕ → Bool) → length (rows count wide y shades) ≡ count * wide
+length-rows zero wide y shades = omega
+length-rows (suc count) wide y shades =
+    omega only (length-append (row wide 0 λ x. shades x y) (rows count wide (suc y) shades),
+      length-row wide 0 λ x. shades x y, length-rows count wide (suc y) shades, wider count wide)
+
+pub rows-at : (count wide from y x : ℕ) (shades : ℕ → ℕ → Bool)
+    → x < wide
+    → y < count
+    → get_or (rows count wide from shades) (y * wide + x) false ≡ shades x (from + y)
+rows-at zero wide from y x shades _ small = absurd (omega only small)
+rows-at (suc count) wide from zero x shades small _ =
+    let here = row wide 0 λ x. shades x from in
+    ap (λ i. get_or (here ++ rows count wide (suc from) shades) i false) (first-row x)
+    ∙ get_or-append here (rows count wide (suc from) shades) false x
+        (omega only (small, length-row wide 0 λ x. shades x from))
+    ∙ row-at wide 0 x (λ x. shades x from) small
+    ∙ λ i. shades (zero-first x i) (zero-last from i)
+  where
+    first-row : (n : ℕ) → 0 * wide + n ≡ n
+    first-row n = omega
+
+    zero-first : (n : ℕ) → 0 + n ≡ n
+    zero-first n = omega
+
+    zero-last : (n : ℕ) → n ≡ n + 0
+    zero-last n = omega
+rows-at (suc count) wide from (suc y) x shades small small-row =
+    let here = row wide 0 λ x. shades x from in
+    let rest = rows count wide (suc from) shades in
+    let long = length-row wide 0 λ x. shades x from in
+    let at : suc y * wide + x - length here ≡ y * wide + x = omega only (long, wider y wide) in
+    get_or-append_right here rest false (suc y * wide + x) (omega only (long, wider y wide))
+    ∙ ap (λ i. get_or rest i false) at
+    ∙ rows-at count wide (suc from) y x shades small (omega only small-row)
+    ∙ ap (shades x) omega
