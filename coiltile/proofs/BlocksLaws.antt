@@ -1,0 +1,389 @@
+-- A reader gets back the data from the blocks, and so the text.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilmend.crate.proofs.CodeLaws use append-bytes, length-parity, parity-valid
+from Rattle.coilmend.crate.proofs.GapsLaws use true-of-codeword
+from Rattle.coilmend.specs.Bytes use AreBytes
+from Rattle.coilmend.specs.Code use parity
+from Rattle.coiltile.crate.proofs.StreamLaws use length-write, read-write, smallest-from-fits
+from Rattle.coiltile.specs.Bits use bytes_of, next, pack
+from Rattle.coiltile.specs.Blocks use
+    are_codewords, arrange, data_lengths, decode, empties, encode, firsts, gather, join, less,
+    long_count, others, parity_lengths, present, put, read_if_whole, short_length, split, unweave,
+    weave
+from Rattle.coiltile.specs.Stream use close, filler, fits, segment, smallest, smallest_from, write
+from Rattle.coiltile.specs.Version use
+    Level, block_count, capacity, high, low, medium, parity_length, quartile
+from native.Bool use ltb
+from native.List use
+    drop, length, length-append, length-drop, length-replicate, length-take_of_le, replicate, take,
+    take-append-drop
+from native.Nat use div-add-mod, mod-lt
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub lengths : List (List ℕ) → List ℕ
+lengths [] = []
+lengths (block ∷ blocks) = length block ∷ lengths blocks
+
+abbrev pub total : List ℕ → ℕ
+total [] = 0
+total (size ∷ sizes) = size + total sizes
+
+abbrev pub Within : (rounds : ℕ) → List ℕ → Type 0
+Within _ [] = Unit {0}
+Within rounds (size ∷ sizes) = size ≤ rounds × Within rounds sizes
+
+-- One round.
+
+less-lengths : (blocks : List (List ℕ)) → less (lengths blocks) ≡ lengths (others blocks)
+less-lengths [] = refl
+less-lengths ([] ∷ blocks) = ap (λ rest. 0 ∷ rest) (less-lengths blocks)
+less-lengths ((_ ∷ block) ∷ blocks) =
+    let one-less : suc (length block) - 1 ≡ length block = omega in
+    ap (λ size. size ∷ less (lengths blocks)) one-less
+    ∙ ap (λ rest. length block ∷ rest) (less-lengths blocks)
+
+drop-firsts : (blocks : List (List ℕ)) (rest : List ℕ)
+    → drop (present (lengths blocks)) (firsts blocks ++ rest) ≡ rest
+drop-firsts [] rest = refl
+drop-firsts ([] ∷ blocks) rest = drop-firsts blocks rest
+drop-firsts ((_ ∷ _) ∷ blocks) rest = drop-firsts blocks rest
+
+put-firsts : (blocks : List (List ℕ)) (rest : List ℕ)
+    → put (lengths blocks) (firsts blocks ++ rest) (others blocks) ≡ blocks
+put-firsts [] rest = refl
+put-firsts ([] ∷ blocks) rest = ap (λ more. [] ∷ more) (put-firsts blocks rest)
+put-firsts ((byte ∷ block) ∷ blocks) rest =
+    ap (λ more. (byte ∷ block) ∷ more) (put-firsts blocks rest)
+
+within-others : (rounds : ℕ) (blocks : List (List ℕ))
+    → Within (suc rounds) (lengths blocks)
+    → Within rounds (lengths (others blocks))
+within-others rounds [] _ = record {}
+within-others rounds ([] ∷ blocks) within = (omega, within-others rounds blocks within.1)
+within-others rounds ((_ ∷ block) ∷ blocks) within =
+    (omega only within.0, within-others rounds blocks within.1)
+
+empty-blocks :
+    (blocks : List (List ℕ)) → Within 0 (lengths blocks) → empties (lengths blocks) ≡ blocks
+empty-blocks [] _ = refl
+empty-blocks ([] ∷ blocks) within = ap (λ more. [] ∷ more) (empty-blocks blocks within.1)
+empty-blocks ((byte ∷ block) ∷ blocks) within = absurd (omega only within.0)
+
+-- All rounds.
+
+pub unweave-weave : (rounds : ℕ) (blocks : List (List ℕ)) (rest : List ℕ)
+    → Within rounds (lengths blocks)
+    → unweave rounds (lengths blocks) (weave rounds blocks ++ rest) ≡ blocks
+unweave-weave zero blocks rest within = empty-blocks blocks within
+unweave-weave (suc rounds) blocks rest within =
+    let sizes = lengths blocks in
+    let after = weave rounds (others blocks) ++ rest in
+    ap (λ from. put sizes from (unweave rounds (less sizes) (drop (present sizes) from)))
+      (append_assoc (firsts blocks) (weave rounds (others blocks)) rest)
+    ∙ ap (λ from. put sizes (firsts blocks ++ after) (unweave rounds (less sizes) from))
+        (drop-firsts blocks after)
+    ∙ ap (λ smaller. put sizes (firsts blocks ++ after) (unweave rounds smaller after))
+        (less-lengths blocks)
+    ∙ ap (put sizes (firsts blocks ++ after))
+        (unweave-weave rounds (others blocks) rest (within-others rounds blocks within))
+    ∙ put-firsts blocks after
+
+length-firsts : (blocks : List (List ℕ)) → length (firsts blocks) ≡ present (lengths blocks)
+length-firsts [] = refl
+length-firsts ([] ∷ blocks) = length-firsts blocks
+length-firsts ((_ ∷ _) ∷ blocks) = ap suc (length-firsts blocks)
+
+total-others : (blocks : List (List ℕ))
+    → total (lengths blocks) ≡ present (lengths blocks) + total (lengths (others blocks))
+total-others [] = refl
+total-others ([] ∷ blocks) = omega only (total-others blocks)
+total-others ((_ ∷ _) ∷ blocks) = omega only (total-others blocks)
+
+total-empty : (sizes : List ℕ) → Within 0 sizes → total sizes ≡ 0
+total-empty [] _ = refl
+total-empty (size ∷ sizes) within = omega only (within.0, total-empty sizes within.1)
+
+pub length-weave : (rounds : ℕ) (blocks : List (List ℕ))
+    → Within rounds (lengths blocks)
+    → length (weave rounds blocks) ≡ total (lengths blocks)
+length-weave zero blocks within = sym (total-empty (lengths blocks) within)
+length-weave (suc rounds) blocks within =
+    omega only (length-append (firsts blocks) (weave rounds (others blocks)), length-firsts blocks,
+      total-others blocks, length-weave rounds (others blocks) (within-others rounds blocks within))
+
+drop-front : (front rest : List ℕ) → drop (length front) (front ++ rest) ≡ rest
+drop-front [] rest = refl
+drop-front (_ ∷ front) rest = drop-front front rest
+
+-- Splitting the data.
+
+lengths-split :
+    (sizes message : List ℕ) → total sizes ≤ length message → lengths (split sizes message) ≡ sizes
+lengths-split [] message _ = refl
+lengths-split (size ∷ sizes) message enough =
+    ap (λ n. n ∷ lengths (split sizes (drop size message)))
+      (length-take_of_le size message (omega only enough))
+    ∙ ap (λ more. size ∷ more)
+        (lengths-split sizes (drop size message) (omega only (enough, length-drop size message)))
+
+length-split : (sizes message : List ℕ) → length (split sizes message) ≡ length sizes
+length-split [] message = refl
+length-split (size ∷ sizes) message = ap suc (length-split sizes (drop size message))
+
+join-split :
+    (sizes message : List ℕ) → total sizes ≡ length message → join (split sizes message) ≡ message
+join-split [] [] _ = refl
+join-split [] (_ ∷ _) same = absurd omega
+join-split (size ∷ sizes) message same =
+    ap (λ rest. take size message ++ rest)
+      (join-split sizes (drop size message) (omega only (same, length-drop size message)))
+    ∙ take-append-drop size message
+
+parts-bytes : (left right : List ℕ) → AreBytes (left ++ right) → AreBytes left × AreBytes right
+parts-bytes [] right are = (record {}, are)
+parts-bytes (_ ∷ left) right are =
+    let parts = parts-bytes left right are.1 in ((are.0, parts.0), parts.1)
+
+abbrev Each : List (List ℕ) → Type 0
+Each [] = Unit {0}
+Each (block ∷ blocks) = AreBytes block × Each blocks
+
+split-bytes : (sizes message : List ℕ) → AreBytes message → Each (split sizes message)
+split-bytes [] message _ = record {}
+split-bytes (size ∷ sizes) message are =
+    let parts =
+      parts-bytes (take size message) (drop size message)
+        (subst AreBytes (sym (take-append-drop size message)) are) in
+    (parts.0, split-bytes sizes (drop size message) parts.1)
+
+-- The lengths of the blocks.
+
+total-append : (left right : List ℕ) → total (left ++ right) ≡ total left + total right
+total-append [] right = omega
+total-append (size ∷ left) right = omega only (total-append left right)
+
+total-replicate : (n size : ℕ) → total (replicate n size) ≡ n * size
+unfolding replicate
+total-replicate zero size = omega
+total-replicate (suc n) size = grind only (total-replicate n size)
+
+within-append : (rounds : ℕ) (left right : List ℕ)
+    → Within rounds left
+    → Within rounds right
+    → Within rounds (left ++ right)
+within-append rounds [] right _ within = within
+within-append rounds (_ ∷ left) right within within-right =
+    (within.0, within-append rounds left right within.1 within-right)
+
+within-replicate : (rounds n size : ℕ) → size ≤ rounds → Within rounds (replicate n size)
+unfolding replicate
+within-replicate rounds zero size _ = record {}
+within-replicate rounds (suc n) size small = (small, within-replicate rounds n size small)
+
+spread : (even long size : ℕ) → even * size + long * suc size ≡ (even + long) * size + long
+spread even long size = grind
+
+total-data : (version : ℕ) (level : Level)
+    → 0 < block_count version level
+    → total (data_lengths version level) ≡ capacity version level
+total-data version level some-blocks =
+    let count = block_count version level in
+    let long = long_count version level in
+    let size = short_length version level in
+    let fewer : long < count = mod-lt (capacity version level) some-blocks in
+    let all-blocks : count - long + long ≡ count = omega only fewer in
+    total-append (replicate (count - long) size) (replicate long (suc size))
+    ∙ ap (λ n. n + total (replicate long (suc size))) (total-replicate (count - long) size)
+    ∙ ap (λ n. (count - long) * size + n) (total-replicate long (suc size))
+    ∙ spread (count - long) long size
+    ∙ ap (λ n. n * size + long) all-blocks
+    ∙ div-add-mod (capacity version level) count
+
+length-data : (version : ℕ) (level : Level)
+    → 0 < block_count version level
+    → length (data_lengths version level) ≡ block_count version level
+length-data version level some-blocks =
+    let count = block_count version level in
+    let long = long_count version level in
+    let size = short_length version level in
+    let fewer : long < count = mod-lt (capacity version level) some-blocks in
+    omega only (length-append (replicate (count - long) size) (replicate long (suc size)),
+      length-replicate (count - long) size, length-replicate long (suc size), fewer)
+
+within-data : (version : ℕ) (level : Level)
+    → Within (suc (short_length version level)) (data_lengths version level)
+within-data version level =
+    let count = block_count version level in
+    let long = long_count version level in
+    let size = short_length version level in
+    within-append (suc size) (replicate (count - long) size) (replicate long (suc size))
+      (within-replicate (suc size) (count - long) size omega)
+      (within-replicate (suc size) long (suc size) omega)
+
+-- The parity.
+
+lengths-parity : (count : ℕ) (blocks : List (List ℕ))
+    → lengths (map (parity count) blocks) ≡ replicate (length blocks) count
+unfolding replicate
+lengths-parity count [] = refl
+lengths-parity count (block ∷ blocks) =
+    ap (λ n. n ∷ lengths (map (parity count) blocks)) (length-parity count block)
+    ∙ ap (λ more. count ∷ more) (lengths-parity count blocks)
+
+all-valid : (count : ℕ) (blocks : List (List ℕ))
+    → Each blocks
+    → are_codewords count blocks (map (parity count) blocks) ≡ true
+all-valid count [] _ = refl
+all-valid count (block ∷ blocks) are =
+    ap (λ test. test && are_codewords count blocks (map (parity count) blocks))
+      (true-of-codeword count (block ++ parity count block) (parity-valid count block are.0))
+    ∙ all-valid count blocks are.1
+
+-- The reader gets back the data.
+pub gather-arrange : (version : ℕ) (level : Level) (message : List ℕ)
+    → 0 < block_count version level
+    → AreBytes message
+    → length message ≡ capacity version level
+    → gather version level (arrange version level message) ≡ some message
+gather-arrange version level message some-blocks are long =
+    let sizes = data_lengths version level in
+    let rounds = suc (short_length version level) in
+    let count = parity_length version level in
+    let whole = capacity version level in
+    let blocks = split sizes message in
+    let checks = map (parity count) blocks in
+    let front = weave rounds blocks in
+    let back = weave count checks in
+    let sum : total sizes ≡ length message = total-data version level some-blocks ∙ sym long in
+    let same : lengths blocks ≡ sizes = lengths-split sizes message (omega only sum) in
+    let within : Within rounds (lengths blocks) =
+      subst (Within rounds) (sym same) (within-data version level) in
+    let same-checks : lengths checks ≡ parity_lengths version level =
+      lengths-parity count blocks
+      ∙ ap (λ n. replicate n count)
+          (length-split sizes message ∙ length-data version level some-blocks) in
+    let within-checks : Within count (lengths checks) =
+      subst (Within count) (sym same-checks)
+        (within-replicate count (block_count version level) count omega) in
+    let front-long : whole ≡ length front =
+      sym (
+        length-weave rounds blocks within ∙ ap total same ∙ total-data version level some-blocks) in
+    let data-back : unweave rounds sizes (front ++ back) ≡ blocks =
+      ap (λ it. unweave rounds it (front ++ back)) (sym same)
+      ∙ unweave-weave rounds blocks back within in
+    let checks-back : unweave count (parity_lengths version level) (drop whole (front ++ back))
+        ≡ checks =
+      ap (λ n. unweave count (parity_lengths version level) (drop n (front ++ back))) front-long
+      ∙ ap (unweave count (parity_lengths version level))
+          (drop-front front back ∙ sym (append-nil back))
+      ∙ ap (λ it. unweave count it (back ++ [])) (sym same-checks)
+      ∙ unweave-weave count checks [] within-checks in
+    ap
+      (λ it.
+        cond
+          (are_codewords count it
+            (unweave count (parity_lengths version level) (drop whole (front ++ back))))
+          (some (join it)) none)
+      data-back
+    ∙ ap (λ it. cond (are_codewords count blocks it) (some (join blocks)) none) checks-back
+    ∙ ap (λ test. cond test (some (join blocks)) none)
+        (all-valid count blocks (split-bytes sizes message are))
+    ∙ ap some (join-split sizes message sum)
+
+-- What is written are bytes.
+
+filler-bytes : (count now then : ℕ) → now < 256 → then < 256 → AreBytes (filler count now then)
+filler-bytes zero now then _ _ = record {}
+filler-bytes (suc count) now then small small-then =
+    (small, filler-bytes count then now small-then small)
+
+next-small : (limit above : ℕ) (bit : Bool) → above < limit → next above bit < limit * 2
+next-small limit above true small = omega only small
+next-small limit above false small = omega only small
+
+twice : (limit n : ℕ) → limit * 2 * 2 ^ n ≡ limit * 2 ^ suc n
+twice limit n = grind
+
+pack-bytes : (room limit above : ℕ) (stream : List Bool)
+    → above < limit
+    → limit * 2 ^ suc room ≡ 256
+    → AreBytes (pack room above stream)
+pack-bytes room limit above [] _ _ = record {}
+pack-bytes zero limit above (bit ∷ stream) small is =
+    let room-for : limit * 2 ≡ 256 = is in
+    (omega only (next-small limit above bit small, room-for), pack-bytes 7 1 0 stream omega refl)
+pack-bytes (suc room) limit above (bit ∷ stream) small is =
+    pack-bytes room (limit * 2) (next above bit) stream (next-small limit above bit small)
+      (twice limit (suc room) ∙ is)
+
+pub write-bytes :
+    (version : ℕ) (level : Level) (text : List ℕ) → AreBytes (write version level text)
+write-bytes version level text =
+    let stream = segment version text in
+    let packed = bytes_of (close (capacity version level * 8 - length stream) stream) in
+    append-bytes packed (filler (capacity version level - length packed) 236 17)
+      (pack-bytes 7 1 0 (close (capacity version level * 8 - length stream) stream) omega refl)
+      (filler-bytes (capacity version level - length packed) 236 17 omega omega)
+
+-- Every version has blocks.
+
+all : (n : ℕ) → (ℕ → Bool) → Bool
+all zero _ = true
+all (suc n) test = test n && all n test
+
+all-holds : (n : ℕ) (test : ℕ → Bool) → all n test ≡ true → (i : ℕ) → i < n → test i ≡ true
+unfolding all
+all-holds zero test holds i small = absurd omega
+all-holds (suc n) test holds i small = grind (all-holds n test)
+
+some-blocks : (version : ℕ) (level : Level) → version < 41 → 0 < block_count version level
+unfolding all
+some-blocks version low small =
+    grind only (all-holds 41 (λ v. ltb 0 (block_count v low)) refl version small)
+some-blocks version medium small =
+    grind only (all-holds 41 (λ v. ltb 0 (block_count v medium)) refl version small)
+some-blocks version quartile small =
+    grind only (all-holds 41 (λ v. ltb 0 (block_count v quartile)) refl version small)
+some-blocks version high small =
+    grind only (all-holds 41 (λ v. ltb 0 (block_count v high)) refl version small)
+
+-- The reader gets back the text.
+pub decode-encode : (version : ℕ) (level : Level) (text : List ℕ)
+    → version < 41
+    → AreBytes text
+    → fits version level text ≡ true
+    → decode version level (encode version level text) ≡ some text
+decode-encode version level text small are fit =
+    ap (read_if_whole version) (
+      gather-arrange version level (write version level text) (some-blocks version level small)
+        (write-bytes version level text) (length-write version level text fit))
+    ∙ read-write version level text are fit
+
+smallest-from-small : (tries version : ℕ) (level : Level) (text : List ℕ) (found : ℕ)
+    → tries + version ≤ 41
+    → smallest_from tries version level text ≡ some found
+    → found < 41
+smallest-from-small zero version level text found _ is = absurd cc
+smallest-from-small (suc tries) version level text found small is =
+    go (smallest-from-small tries (suc version) level text found (omega only small))
+      (fits version level text) is
+  where
+    go :
+        (smallest_from tries (suc version) level text ≡ some found → found < 41)
+        → (here : Bool)
+        → cond here (some version) (smallest_from tries (suc version) level text) ≡ some found
+        → found < 41
+    go further true is = let same : version ≡ found = grind only is in omega only (same, small)
+    go further false is = further is
+
+pub decode-smallest : (level : Level) (text : List ℕ) (version : ℕ)
+    → AreBytes text
+    → smallest level text ≡ some version
+    → decode version level (encode version level text) ≡ some text
+decode-smallest level text version are is =
+    decode-encode version level text (smallest-from-small 40 1 level text version omega is) are
+      (smallest-from-fits 40 1 level text version is)

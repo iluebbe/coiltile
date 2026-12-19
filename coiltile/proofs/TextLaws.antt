@@ -1,9 +1,9 @@
 -- Each way to write text can be read again.
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilmend.specs.Bytes use AreBytes
 from Rattle.coiltile.crate.proofs.BitsLaws use number-bits
 from Rattle.coiltile.specs.Bits use bits, bits_of, number
-from Rattle.coiltile.specs.Bytes use AreBytes
 from Rattle.coiltile.specs.Text use
     Reading, all, below, body, bytes, digit_bits, digits, end, is_digit, is_symbol, mode_of, onto,
     read_body, read_bytes, read_digits, read_symbols, symbol, symbol_bits, symbol_value, symbols,

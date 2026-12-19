@@ -1,0 +1,112 @@
+-- The data in blocks, each with its parity, and the order in which a QR code has all of them.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌-◌, ◌/◌
+from Rattle.coilmend.specs.Code use is_codeword, parity
+from Rattle.coiltile.specs.Stream use read, write
+from Rattle.coiltile.specs.Version use Level, block_count, capacity, parity_length
+from native.List use drop, replicate, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- As long as each other, but for the last ones, which have one byte more if the data doesn't divide evenly.
+abbrev pub short_length : (version : ℕ) → Level → ℕ
+short_length version level = capacity version level / block_count version level
+
+abbrev pub long_count : (version : ℕ) → Level → ℕ
+long_count version level = capacity version level % block_count version level
+
+abbrev pub data_lengths : (version : ℕ) → Level → List ℕ
+data_lengths version level =
+    replicate (block_count version level - long_count version level) (short_length version level)
+    ++ replicate (long_count version level) (suc (short_length version level))
+
+abbrev pub parity_lengths : (version : ℕ) → Level → List ℕ
+parity_lengths version level = replicate (block_count version level) (parity_length version level)
+
+abbrev pub split : (lengths : List ℕ) → List ℕ → List (List ℕ)
+split [] _ = []
+split (size ∷ lengths) message = take size message ∷ split lengths (drop size message)
+
+abbrev pub join : List (List ℕ) → List ℕ
+join [] = []
+join (block ∷ blocks) = block ++ join blocks
+
+-- The first byte of every block, then the second of every block, and so on. Blocks that have ended are left out.
+abbrev pub firsts : List (List ℕ) → List ℕ
+firsts [] = []
+firsts ([] ∷ blocks) = firsts blocks
+firsts ((byte ∷ _) ∷ blocks) = byte ∷ firsts blocks
+
+abbrev pub others : List (List ℕ) → List (List ℕ)
+others [] = []
+others ([] ∷ blocks) = [] ∷ others blocks
+others ((_ ∷ block) ∷ blocks) = block ∷ others blocks
+
+abbrev pub weave : (rounds : ℕ) → List (List ℕ) → List ℕ
+weave zero _ = []
+weave (suc rounds) blocks = firsts blocks ++ weave rounds (others blocks)
+
+-- All codewords of a QR code: the data of all blocks, and then the parity of all blocks.
+abbrev pub arrange : (version : ℕ) → Level → List ℕ → List ℕ
+arrange version level message =
+    let blocks = split (data_lengths version level) message in
+    weave (suc (short_length version level)) blocks
+    ++ weave (parity_length version level) (map (parity (parity_length version level)) blocks)
+
+-- A reader knows the lengths, so it can put each byte back into its block.
+
+abbrev pub less : List ℕ → List ℕ
+less [] = []
+less (size ∷ lengths) = (size - 1) ∷ less lengths
+
+abbrev pub empties : List ℕ → List (List ℕ)
+empties [] = []
+empties (_ ∷ lengths) = [] ∷ empties lengths
+
+-- How many blocks have a byte in this round.
+abbrev pub present : List ℕ → ℕ
+present [] = 0
+present (zero ∷ lengths) = present lengths
+present (suc _ ∷ lengths) = suc (present lengths)
+
+abbrev pub put : (lengths from : List ℕ) → List (List ℕ) → List (List ℕ)
+put [] _ _ = []
+put (_ ∷ _) _ [] = []
+put (zero ∷ lengths) from (block ∷ blocks) = block ∷ put lengths from blocks
+put (suc _ ∷ _) [] (_ ∷ _) = []
+put (suc _ ∷ lengths) (byte ∷ from) (block ∷ blocks) = (byte ∷ block) ∷ put lengths from blocks
+
+abbrev pub unweave : (rounds : ℕ) (lengths from : List ℕ) → List (List ℕ)
+unweave zero lengths _ = empties lengths
+unweave (suc rounds) lengths from =
+    put lengths from (unweave rounds (less lengths) (drop (present lengths) from))
+
+-- Whether every block is a codeword together with its parity.
+abbrev pub are_codewords : (count : ℕ) (blocks parities : List (List ℕ)) → Bool
+are_codewords _ [] _ = true
+are_codewords _ (_ ∷ _) [] = false
+are_codewords count (block ∷ blocks) (checks ∷ parities) =
+    is_codeword count (block ++ checks) && are_codewords count blocks parities
+
+-- Gives the data, unless some block is damaged. This reader doesn't mend.
+abbrev pub gather : (version : ℕ) → Level → List ℕ → Option (List ℕ)
+gather version level codewords =
+    let blocks =
+      unweave (suc (short_length version level)) (data_lengths version level) codewords in
+    let parities =
+      unweave (parity_length version level) (parity_lengths version level)
+        (drop (capacity version level) codewords) in
+    cond (are_codewords (parity_length version level) blocks parities) (some (join blocks)) none
+
+-- From a text to all codewords, and back.
+
+abbrev pub encode : (version : ℕ) → Level → List ℕ → List ℕ
+encode version level text = arrange version level (write version level text)
+
+abbrev pub read_if_whole : (version : ℕ) → Option (List ℕ) → Option (List ℕ)
+read_if_whole _ none = none
+read_if_whole version (some message) = read version message
+
+abbrev pub decode : (version : ℕ) → Level → List ℕ → Option (List ℕ)
+decode version level codewords = read_if_whole version (gather version level codewords)

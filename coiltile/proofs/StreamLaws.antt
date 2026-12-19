@@ -1,11 +1,11 @@
 -- A reader gets back the text that the codewords were made from.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.coilmend.specs.Bytes use AreBytes
 from Rattle.coiltile.crate.proofs.BitsLaws use
     bits-bytes, bits_of-append, length-bits, length-bytes, number-bits
 from Rattle.coiltile.crate.proofs.TextLaws use read-body
 from Rattle.coiltile.specs.Bits use bits, bits_of, bytes_of
-from Rattle.coiltile.specs.Bytes use AreBytes
 from Rattle.coiltile.specs.Stream use
     and_then, close, filler, fits, indicator, is_end, length_bits, mode_from, prepend, read,
     read_counted, read_from, read_in, read_segment, segment, segment_in, smallest, smallest_from,
@@ -265,7 +265,7 @@ length-write version level text fit =
     omega only (length-append (bytes_of closed) (filler rest 236 17), length-filler rest 236 17,
       packed, zeros-allowed size room whole is)
 
-smallest-from-fits : (tries version : ℕ) (level : Level) (text : List ℕ) (found : ℕ)
+pub smallest-from-fits : (tries version : ℕ) (level : Level) (text : List ℕ) (found : ℕ)
     → smallest_from tries version level text ≡ some found
     → fits found level text ≡ true
 smallest-from-fits zero version level text found is = absurd cc
