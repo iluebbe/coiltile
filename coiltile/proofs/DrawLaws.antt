@@ -1,12 +1,16 @@
 -- Collecting the bits that were drawn gives them back, and drawing leaves all other modules alone.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.coiltile.crate.proofs.PathLaws use Apart, Distinct, Each, Inside, Place, each-map
-from Rattle.coiltile.specs.Picture use draw, first, flips, is_free, part, row, rows, side, turned
+from Rattle.coiltile.specs.Bits use bits_of
+from Rattle.coiltile.specs.Picture use
+    draw, first, flips, is_free, part, path, patterns, picture, row, rows, shade, side, turned
 from Rattle.coiltile.specs.Reader use collect, module_at
+from Rattle.coiltile.specs.Version use Level
 from native.List use
     drop, get_or, get_or-append, get_or-append_right, get_or-set-ne, get_or-set_same, length,
     length-append, length-set, set
+from native.Nat use mul-le-mul
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
@@ -267,3 +271,18 @@ rows-at (suc count) wide from (suc y) x shades small small-row =
     ∙ ap (λ i. get_or rest i false) at
     ∙ rows-at count wide (suc from) y x shades small (omega only small-row)
     ∙ ap (shades x) omega
+
+square-few : (wide : ℕ) → wide ≤ 1037 → wide * wide ≤ 1075369
+square-few wide few = omega only (mul-le-mul few few)
+
+-- How many modules there are, and that they are few for any version that a byte can hold.
+pub length-picture : (version : ℕ) (level : Level) (mask : ℕ) (codewords : List ℕ)
+    → version < 256
+    → length (picture version level mask codewords) ≤ 1075369
+length-picture version level mask codewords small =
+    let wide : side version ≤ 1037 = omega only small in
+    let all : length (picture version level mask codewords) ≡ side version * side version =
+      length-draw version mask (path version) (bits_of codewords) (patterns version level mask)
+      ∙ length-rows (side version) (side version) 0
+          λ x y. shade version level mask (part version x y) in
+    let most = square-few (side version) wide in omega only (all, most)

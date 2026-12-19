@@ -1,6 +1,6 @@
 //! Examples from outside.
 
-use crate::{Level, encode};
+use crate::{Level, encode, penalty::penalty};
 
 /// "HELLO WORLD" as version 1-Q, as another library draws it.
 #[test]
@@ -67,4 +67,23 @@ fn takes_the_smallest_version() {
     assert!(version_of(b'a', 1273, Level::High) == 40);
     assert!(version_of(b'a', 1274, Level::High) == 0);
     assert!(version_of(b'1', 100_000, Level::Low) == 0);
+}
+
+#[partial]
+fn points(picture: &[u8], wide: usize) -> usize {
+    let mut modules = Vec::new();
+    for &letter in picture {
+        modules.push(letter == b'#');
+    }
+    assert!(wide <= 10 && modules.len() <= 100);
+    penalty(&modules, wide)
+}
+
+/// 40%, 60% and 28% dark, with nothing else that costs points. The first two are exactly at the edge of a step.
+#[test]
+#[partial]
+fn balance_goes_in_steps() {
+    assert!(points(b"...#.#.#.#.#.#.#.#.#.#...", 5) == 10);
+    assert!(points(b"###.#.#.#.#.#.#.#.#.#.###", 5) == 10);
+    assert!(points(b"#.....#.#...#...#.#.....#", 5) == 40);
 }

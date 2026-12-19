@@ -1,0 +1,97 @@
+-- The points of a picture are few, and the choice of a mask round by round finds the one with the fewest.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.coiltile.specs.Penalty use
+    balance, column, line, line_points, longer, row, run_points, runs_from, same, squares, sum
+from native.Bool use eqb, ltb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- ---- The choice
+
+-- Of the first `count` none has fewer, and those before it have more.
+abbrev pub Least : (f : ℕ → ℕ) (count best : ℕ) → Type 0
+Least f count best =
+    (other : ℕ) → other < count → (f best ≤ f other) × (other < best → f best < f other)
+
+pub least-kept : (f : ℕ → ℕ) (count best : ℕ)
+    → best < count
+    → f best ≤ f count
+    → Least f count best
+    → Least f (count + 1) best
+least-kept f count best below less before other inside = go (ltb other count) refl
+  where
+    go : (is-before : Bool)
+        → ltb other count ≡ is-before
+        → (f best ≤ f other) × (other < best → f best < f other)
+    go true is = before other (grind only is)
+    go false is =
+        let last : count ≡ other = grind only (is, inside) in
+        (omega only (less, ap f last), λ earlier. absurd (omega only (earlier, below, last)))
+
+pub least-taken :
+    (f : ℕ → ℕ) (count best : ℕ) → f count < f best → Least f count best → Least f (count + 1) count
+least-taken f count best less before other inside = go (ltb other count) refl
+  where
+    go : (is-before : Bool)
+        → ltb other count ≡ is-before
+        → (f count ≤ f other) × (other < count → f count < f other)
+    go true is =
+        let it = before other (grind only is) in
+        (omega only (less, it.0), λ _. omega only (less, it.0))
+    go false is =
+        let last : count ≡ other = grind only (is, inside) in
+        (omega only (ap f last), λ earlier. absurd (omega only (earlier, last)))
+
+-- ---- Bounds
+
+points-few : (run : ℕ) → cond {A = ℕ} (eqb run 5) 3 (cond (ltb 5 run) 1 0) ≤ 3
+points-few run = grind
+
+pub run_points-few :
+    (last : Bool) (run : ℕ) (modules : List Bool) → run_points last run modules ≤ 3 * length modules
+run_points-few last run [] = omega
+run_points-few last run (bit ∷ rest) =
+    let now = longer (same bit last) run in omega only (points-few now, run_points-few bit now rest)
+
+pub runs-few : (margin : ℕ) (last : Bool) (run : ℕ) (modules : List Bool)
+    → length (runs_from margin last run modules) ≤ length modules + 2
+runs-few margin true run [] = omega
+runs-few margin false run [] = omega
+runs-few margin true run (true ∷ rest) = omega only (runs-few margin true (run + 1) rest)
+runs-few margin true run (false ∷ rest) = omega only (runs-few margin false 1 rest)
+runs-few margin false run (true ∷ rest) = omega only (runs-few margin true 1 rest)
+runs-few margin false run (false ∷ rest) = omega only (runs-few margin false (run + 1) rest)
+
+-- ---- The rounds
+
+pub length-line :
+    (count at step : ℕ) (modules : List Bool) → length (line count at step modules) ≡ count
+length-line zero at step modules = refl
+length-line (suc count) at step modules = ap suc (length-line count (at + step) step modules)
+
+pub line-next :
+    (count round at step : ℕ) (modules : List Bool) (bit : Bool) (done new whole : List Bool)
+    → round < count
+    → bit ≡ get_or modules at false
+    → new ≡ done ++ [ bit ]
+    → done ++ line (count - round) at step modules ≡ whole
+    → new ++ line (count - (round + 1)) (at + step) step modules ≡ whole
+line-next count round at step modules bit done new whole inside bit-is new-is before =
+    let rest = line (count - (round + 1)) (at + step) step modules in
+    let left : suc (count - (round + 1)) ≡ count - round = omega only inside in
+    ap (λ it. it ++ rest) (new-is ∙ ap (λ it. done ++ [ it ]) bit-is)
+    ∙ append_assoc done [ get_or modules at false ] rest
+    ∙ ap (λ n. done ++ line n at step modules) left
+    ∙ before
+
+-- ---- The sum over all rows and columns
+
+-- What is added up before row `i`.
+abbrev pub up-to : (i wide : ℕ) → List Bool → ℕ
+up-to i wide modules =
+    balance modules
+    + sum i (λ i. line_points (row wide modules i) + line_points (column wide modules i))
+    + sum (i - 1) λ y. squares (row wide modules y) (row wide modules (y + 1))

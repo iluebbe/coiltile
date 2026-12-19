@@ -33,14 +33,13 @@ BUGS = [
     ("picture.rt", "{ !bit } else { bit }", "{ bit } else { !bit }"),
     ("code.rt", "best = mask;", "best = 0;"),
     ("code.rt", "y * side + x", "x * side + y"),
-]
-
-# The choice of the mask has no contract, as a reader can read any. So only the tests find these.
-TASTE = [
-    ("penalty.rt", "if run == 5 { 3 }", "if run == 5 { 4 }"),
-    ("penalty.rt", "wrapping_mul(40)", "wrapping_mul(39)"),
-    ("penalty.rt", "let mut run: usize = line.len();", "let mut run: usize = 0;"),
-    ("penalty.rt", "total = total.wrapping_add(3);", "total = total.wrapping_add(2);"),
-    ("penalty.rt", "dark.wrapping_mul(20)", "dark.wrapping_mul(19)"),
     ("code.rt", "if score < least {", "if score <= least {"),
+    ("penalty.rt", "if run == 5 { 3 }", "if run == 5 { 4 }"),
+    ("penalty.rt", "finders(&runs(line)) * 40", "finders(&runs(line)) * 39"),
+    ("penalty.rt", "let mut run = line.len();", "let mut run = 0;"),
+    ("penalty.rt", "before / 4 >= one", "before / 3 >= one"),
+    ("penalty.rt", "total += 3;", "total += 2;"),
+    ("penalty.rt", "dark * 20 < total * 10 { total * 10 - dark * 20 }", "dark * 20 < total * 10 { total * 9 - dark * 18 }"),
+    ("penalty.rt", "(away - 1) / total", "away / total"),
+    ("penalty.rt", "(i - 1) * wide", "i * wide"),
 ]

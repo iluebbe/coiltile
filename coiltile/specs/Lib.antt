@@ -2,6 +2,7 @@
 
 pub mod Bits
 pub mod Blocks
+pub mod Penalty
 pub mod Picture
 pub mod Reader
 pub mod Stream

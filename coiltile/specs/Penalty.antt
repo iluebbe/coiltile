@@ -1,0 +1,111 @@
+-- Which mask a code gets. A reader can read any of them, but large areas of one color make it harder, and so does what
+-- looks like a finder pattern. ISO/IEC 18004 counts points for that, and takes the mask with the fewest.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.coiltile.specs.Picture use distance, picture, side
+from Rattle.coiltile.specs.Version use Level
+from native.Bool use eqb, leb, ltb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub same : Bool → Bool → Bool
+same true bit = bit
+same false bit = not bit
+
+-- ---- One row or column
+
+-- Every module that is `step` further than the last.
+abbrev pub line : (count at step : ℕ) → List Bool → List Bool
+line zero _ _ _ = []
+line (suc count) at step modules = get_or modules at false ∷ line count (at + step) step modules
+
+-- A run of five modules of one color gets 3 points, and 1 more for each further one. `run` is how many of the color
+-- `last` are right before the list.
+abbrev pub longer : (is_same : Bool) (run : ℕ) → ℕ
+longer is_same run = cond is_same (run + 1) 1
+
+abbrev pub run_points : (last : Bool) (run : ℕ) → List Bool → ℕ
+run_points _ _ [] = 0
+run_points last run (bit ∷ rest) =
+    cond (eqb (longer (same bit last) run) 5) 3 (cond (ltb 5 (longer (same bit last) run)) 1 0)
+    + run_points bit (longer (same bit last) run) rest
+
+-- How long the runs are, of light and dark modules in turns. The first and the last are light, and have `margin`
+-- modules more, for the area around the code.
+abbrev pub runs_from : (margin : ℕ) (last : Bool) (run : ℕ) → List Bool → List ℕ
+runs_from margin true run [] = [ run, margin ]
+runs_from margin false run [] = [ run + margin ]
+runs_from margin last run (bit ∷ rest) =
+    cond (same bit last) (runs_from margin bit (run + 1) rest) (run ∷ runs_from margin bit 1 rest)
+
+abbrev pub runs : List Bool → List ℕ
+runs modules = runs_from (length modules) false (length modules) modules
+
+-- In a finder pattern they are 1, 1, 3, 1 and 1, or that times some number. It needs a light run of 4 times that number
+-- on one side, and of 1 on the other. With 4 on both sides it counts twice.
+abbrev pub is_finder : (one second middle fourth last : ℕ) → Bool
+is_finder one second middle fourth last =
+    eqb second one && eqb middle (one * 3) && eqb fourth one && eqb last one
+
+abbrev pub finders_at : (before one : ℕ) → List ℕ → ℕ
+finders_at before one (second ∷ middle ∷ fourth ∷ last ∷ after ∷ _) =
+    cond (is_finder one second middle fourth last && leb (one * 4) before && leb one after) 1 0
+    + cond (is_finder one second middle fourth last && leb (one * 4) after && leb one before) 1 0
+finders_at _ _ _ = 0
+
+-- The runs are light and dark in turns, so each second one can be the one before a finder pattern.
+abbrev pub finders : List ℕ → ℕ
+finders (before ∷ one ∷ rest) = finders_at before one rest + finders rest
+finders _ = 0
+
+abbrev pub line_points : List Bool → ℕ
+line_points modules = run_points false 0 modules + finders (runs modules) * 40
+
+-- ---- All modules
+
+-- Each square of four modules of one color gets 3 points.
+abbrev pub squares : (above below : List Bool) → ℕ
+squares (a ∷ b ∷ above) (c ∷ d ∷ below) =
+    cond (same a b && same a c && same a d) 3 0 + squares (b ∷ above) (d ∷ below)
+squares _ _ = 0
+
+abbrev pub dark : List Bool → ℕ
+dark [] = 0
+dark (bit ∷ rest) = cond bit 1 0 + dark rest
+
+-- Half of the modules should be dark. Each 5 percent that they are further away than that get 10 points, where the last
+-- step has to be exceeded.
+abbrev pub balance : List Bool → ℕ
+balance modules =
+    cond (eqb (length modules) 0) 0
+      ((distance (dark modules * 20) (length modules * 10) - 1) / length modules * 10)
+
+abbrev pub sum : (count : ℕ) → (ℕ → ℕ) → ℕ
+sum zero _ = 0
+sum (suc count) part = sum count part + part count
+
+abbrev pub row : (wide : ℕ) → List Bool → (y : ℕ) → List Bool
+row wide modules y = line wide (y * wide) 1 modules
+
+abbrev pub column : (wide : ℕ) → List Bool → (x : ℕ) → List Bool
+column wide modules x = line wide x wide modules
+
+abbrev pub penalty : (wide : ℕ) → List Bool → ℕ
+penalty wide modules =
+    balance modules
+    + sum wide (λ i. line_points (row wide modules i) + line_points (column wide modules i))
+    + sum (wide - 1) λ y. squares (row wide modules y) (row wide modules (y + 1))
+
+-- ---- The choice
+
+abbrev pub score : (version : ℕ) → Level → (codewords : List ℕ) (mask : ℕ) → ℕ
+score version level codewords mask = penalty (side version) (picture version level mask codewords)
+
+-- No other mask has fewer points, and those before it have more.
+abbrev pub IsBest : (version : ℕ) → Level → (codewords : List ℕ) (mask : ℕ) → Type 0
+IsBest version level codewords mask =
+    (other : ℕ)
+    → other < 8
+    → (score version level codewords mask ≤ score version level codewords other)
+      × (other < mask → score version level codewords mask < score version level codewords other)

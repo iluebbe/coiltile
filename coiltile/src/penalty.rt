@@ -1,55 +1,81 @@
 //! Which mask to take, by the rules of ISO/IEC 18004. A reader can read any of them, but large areas of one color and
-//! what looks like a finder pattern make it harder. Nothing here has a contract, as nothing else depends on it.
+//! what looks like a finder pattern make it harder.
 
-/// How hard the modules are to read. It can't overflow for any version, and the wrapping saves the proof of that.
-pub fn penalty(modules: &[bool], wide: usize) -> usize {
-    let mut total: usize = balance(modules);
+ghost { use Rattle.coiltile.specs.Penalty as twin };
+ghost { from native.List use length };
+
+/// How hard the modules are to read, where `wide` is how many there are in a row.
+pub fn penalty(modules: &[bool], wide: usize) -> usize
+    requires narrow { wide ≤ 1037 }
+    requires few { length modules.now ≤ 1075369 }
+    ensures { result ≡ twin.penalty wide modules.now }
+{
+    let mut total = balance(modules);
     for i in 0..wide {
-        let row = line(modules, wide, i.wrapping_mul(wide), 1);
-        let column = line(modules, wide, i, wide);
-        total = total.wrapping_add(line_penalty(&row)).wrapping_add(line_penalty(&column));
+        let row = line(modules, wide, i * wide, 1);
+        total += line_points(&row) + line_points(&line(modules, wide, i, wide));
         if i > 0 {
-            let above = line(modules, wide, (i - 1).wrapping_mul(wide), 1);
-            total = total.wrapping_add(squares(&above, &row));
+            total += squares(&line(modules, wide, (i - 1) * wide, 1), &row);
         }
     }
     total
 }
 
-fn line(modules: &[bool], count: usize, start: usize, step: usize) -> Vec<bool> {
+/// Every module that is `step` further than the last. What is past the end is light.
+fn line(modules: &[bool], count: usize, start: usize, step: usize) -> Vec<bool>
+    requires count { count ≤ 1037 }
+    requires start { start ≤ 1075369 }
+    requires step { step ≤ 1037 }
+    ensures { result ≡ twin.line count start step modules.now }
+{
     let mut line = Vec::new();
     let mut at = start;
-    for _ in 0..count {
+    'places: for _ in 0..count {
         line.push(match modules.get(at) {
             Some(&is_dark) => is_dark,
             None => false,
         });
-        at = at.wrapping_add(step);
+        at += step;
     }
     line
 }
 
-/// Five or more of one color in a line, and what looks like a finder pattern.
-fn line_penalty(line: &[bool]) -> usize {
-    let mut total: usize = 0;
+/// The points for five or more modules of one color in a line, and for what looks like a finder pattern.
+fn line_points(line: &[bool]) -> usize
+    requires { length line.now ≤ 1037 }
+    ensures value { result ≡ twin.line_points line.now }
+    ensures small { result ≤ 86231 }
+{
+    run_points(line) + finders(&runs(line)) * 40
+}
+
+fn run_points(line: &[bool]) -> usize
+    requires { length line.now ≤ 1037 }
+    ensures value { result ≡ twin.run_points false 0 line.now }
+    ensures small { result ≤ 3111 }
+{
+    let mut total = 0;
     let mut last = false;
     let mut run: usize = 0;
     for &is_dark in line {
-        run = if is_dark == last { run.wrapping_add(1) } else { 1 };
+        run = if is_dark == last { run + 1 } else { 1 };
         last = is_dark;
-        total = total.wrapping_add(if run == 5 { 3 } else if run > 5 { 1 } else { 0 });
+        total += if run == 5 { 3 } else if run > 5 { 1 } else { 0 };
     }
-    total.wrapping_add(finders(&runs(line)).wrapping_mul(40))
+    total
 }
 
 /// How long the runs of one color are. It starts and ends with a light one, which the area around the code makes longer.
-fn runs(line: &[bool]) -> Vec<usize> {
+fn runs(line: &[bool]) -> Vec<usize>
+    requires { length line.now ≤ 1037 }
+    ensures { result ≡ twin.runs line.now }
+{
     let mut runs = Vec::new();
     let mut last = false;
-    let mut run: usize = line.len();
+    let mut run = line.len();
     for &is_dark in line {
         if is_dark == last {
-            run = run.wrapping_add(1);
+            run += 1;
         } else {
             runs.push(run);
             run = 1;
@@ -60,65 +86,86 @@ fn runs(line: &[bool]) -> Vec<usize> {
         runs.push(run);
         run = 0;
     }
-    runs.push(run.wrapping_add(line.len()));
+    runs.push(run + line.len());
     runs
 }
 
-/// How often dark and light runs are 1, 1, 3, 1 and 1 long, with a light one of 4 on either side.
-fn finders(runs: &[usize]) -> usize {
-    let mut count: usize = 0;
+/// How often dark and light runs are 1, 1, 3, 1 and 1 long, or that times some number, with a light one of 4 times that
+/// number on one side.
+fn finders(runs: &[usize]) -> usize
+    ensures value { result ≡ twin.finders runs.now }
+    ensures small { result ≤ 2 * length runs.now }
+{
+    let mut count = 0;
     let mut left = runs;
     'runs: while let [before, one, rest @ ..] = left {
-        if let [second, middle, fourth, last, after, ..] = rest {
-            let one = *one;
-            let is_core = *second == one && *middle == one.wrapping_mul(3) && *fourth == one && *last == one;
-            if is_core && *before >= one.wrapping_mul(4) && *after >= one {
-                count = count.wrapping_add(1);
-            }
-            if is_core && *after >= one.wrapping_mul(4) && *before >= one {
-                count = count.wrapping_add(1);
-            }
-        }
+        count += finders_at(*before, *one, rest);
         left = rest;
     }
     count
 }
 
-/// Squares of four modules of one color in two rows.
-fn squares(above: &[bool], below: &[bool]) -> usize {
-    let mut total: usize = 0;
-    let mut above = above;
-    let mut below = below;
-    'squares: while let ([a, b, ..], [c, d, ..]) = (above, below) {
-        if *a == *b && *a == *c && *a == *d {
-            total = total.wrapping_add(3);
+/// Dividing can't overflow, but `one * 4` could.
+fn finders_at(before: usize, one: usize, rest: &[usize]) -> usize
+    ensures value { result ≡ twin.finders_at before one rest.now }
+    ensures small { result ≤ 2 }
+{
+    let [second, middle, fourth, last, after, ..] = rest else {
+        return 0;
+    };
+    if *second != one || *middle % 3 != 0 || *middle / 3 != one || *fourth != one || *last != one {
+        return 0;
+    }
+    let is_before = before / 4 >= one && *after >= one;
+    let is_after = *after / 4 >= one && before >= one;
+    is_before as usize + is_after as usize
+}
+
+/// The points for squares of four modules of one color in two rows.
+fn squares(above: &[bool], below: &[bool]) -> usize
+    requires { length above.now ≤ 1037 }
+    ensures value { result ≡ twin.squares above.now below.now }
+    ensures small { result ≤ 3111 }
+{
+    let mut total = 0;
+    let mut upper = above;
+    let mut lower = below;
+    'squares: while let ([a, upper_rest @ ..], [c, lower_rest @ ..]) = (upper, lower) {
+        if let ([b, ..], [d, ..]) = (upper_rest, lower_rest) {
+            if *a == *b && *a == *c && *a == *d {
+                total += 3;
+            }
         }
-        above = match above {
-            [_, rest @ ..] => rest,
-            [] => &[],
-        };
-        below = match below {
-            [_, rest @ ..] => rest,
-            [] => &[],
-        };
+        upper = upper_rest;
+        lower = lower_rest;
     }
     total
 }
 
-/// How far the dark modules are from being one half, in steps of 5 percent.
-fn balance(modules: &[bool]) -> usize {
+/// The points for how far the dark modules are from being one half, in steps of 5 percent.
+fn balance(modules: &[bool]) -> usize
+    requires { length modules.now ≤ 1075369 }
+    ensures value { result ≡ twin.balance modules.now }
+    ensures small { result ≤ 107536900 }
+{
     let total = modules.len();
-    let mut dark: usize = 0;
-    for &is_dark in modules {
-        if is_dark {
-            dark = dark.wrapping_add(1);
-        }
-    }
-    if total == 0 {
+    let dark = dark(modules);
+    let away = if dark * 20 < total * 10 { total * 10 - dark * 20 } else { dark * 20 - total * 10 };
+    if away == 0 || total == 0 {
         return 0;
     }
-    let double = dark.wrapping_mul(20);
-    let half = total.wrapping_mul(10);
-    let away = if double < half { half - double } else { double - half };
-    (away.wrapping_sub(1) / total).wrapping_mul(10)
+    (away - 1) / total * 10
+}
+
+fn dark(modules: &[bool]) -> usize
+    ensures value { result ≡ twin.dark modules.now }
+    ensures small { result ≤ length modules.now }
+{
+    let mut dark = 0;
+    for &is_dark in modules {
+        if is_dark {
+            dark += 1;
+        }
+    }
+    dark
 }

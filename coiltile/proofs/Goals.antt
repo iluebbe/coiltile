@@ -7,9 +7,15 @@ from Rattle.coilmend.specs.Code use parity
 from Rattle.coiltile.crate.needs use
     bits-bytes_of-returns-goal, blocks-arrange-blocks-preserved-goal, blocks-arrange-returns-goal,
     blocks-weave-rounds-init-goal, blocks-weave-rounds-preserved-goal,
+    code-best_picture-penalty-least-requires-clause-few-goal,
+    code-best_picture-penalty-score-requires-clause-few-goal,
     code-encode-arrange-codewords-requires-goal, code-encode-returns-clause-read-goal,
     code-encode-write-requires-clause-version-goal,
-    code-impl-Code-is_dark-returns-clause-inside-goal,
+    code-impl-Code-is_dark-returns-clause-inside-goal, penalty-line-places-preserved-goal,
+    penalty-line_points-overflow_add-result-goal, penalty-line_points-overflow_mul-result-goal,
+    penalty-line_points-returns-clause-small-goal, penalty-penalty-line_points-2-requires-goal,
+    penalty-penalty-line_points-requires-goal, penalty-penalty-squares-requires-goal,
+    penalty-run_points-overflow_add-total-goal, penalty-run_points-returns-clause-small-goal,
     picture-checked-checked-requires-clause-above-goal, picture-checked-overflow_mul-result-goal,
     picture-draw-in_bounds-value-goal, picture-draw-loop-x-init-goal,
     picture-patterns-columns-init-goal, picture-patterns-columns-preserved-goal,
@@ -17,7 +23,7 @@ from Rattle.coiltile.crate.needs use
     stream-smallest-overflow_add-size-else-len-eq0-goal, stream-smallest-returns-then-len-bits-goal,
     stream-smallest-returns-then-len-gt8000-goal, stream-smallest-versions-preserved-goal,
     text-body_length-returns-goal
-from Rattle.coiltile.crate.proofs.DrawLaws use index-fits, length-rows
+from Rattle.coiltile.crate.proofs.DrawLaws use index-fits, length-picture, length-rows
 from Rattle.coiltile.crate.proofs.LoopLaws use
     between, body-most, bytes-few, bytes-of-items, checked-next, drop-less, drop-nothing, fits-if,
     get-of-found, get-past, length-digits, length-eights, length-symbols, map-more, none-fits,
@@ -25,10 +31,12 @@ from Rattle.coiltile.crate.proofs.LoopLaws use
     smallest-later, some-blocks, split-done, split-next, step, take-less, unfit-if-long,
     unfit-if-many, weave-next
 from Rattle.coiltile.crate.proofs.PathLaws use path-inside
+from Rattle.coiltile.crate.proofs.PenaltyLaws use length-line, line-next, run_points-few, runs-few
 from Rattle.coiltile.crate.proofs.ScanLaws use scan-picture
 from Rattle.coiltile.crate.proofs.StreamLaws use smallest-from-fits
 from Rattle.coiltile.specs.Blocks use
     arrange, data_lengths, firsts, long_count, short_length, split, weave
+from Rattle.coiltile.specs.Penalty use line, runs
 from Rattle.coiltile.specs.Picture use part, patterns, picture, row, rows, shade, side
 from Rattle.coiltile.specs.Reader use scan
 from Rattle.coiltile.specs.Stream use fits, length_bits, segment, smallest_from, write
@@ -38,10 +46,10 @@ from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
 from RattleLanguage.Target use address_space
 from native.Bits use two-pow-le-two-pow
 from native.Bool use ltb
-from native.List use drop, length, replicate, take
+from native.List use drop, get_or, length, replicate, take
 from native.Nat use mod-eq_of_lt, sub-zero
 from std.Bool use Bool, cond, false
-from std.List use [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Option use some
 from std.Path use ap, sym, ◌∙◌, ◌≡◌
@@ -386,3 +394,113 @@ code-encode-returns-clause-read known code is =
           known.best_picture-mask.ensures.mask (bytes-of-items text known.ranges.text-items)
           (smallest-from-fits 40 1 level text version found) in
     grind only (is, read)
+
+-- ---- The mask
+
+pub code-best_picture-penalty-least-requires-clause-few :
+    code-best_picture-penalty-least-requires-clause-few-goal {𝓁}
+code-best_picture-penalty-least-requires-clause-few known =
+    grind only
+      (length-picture known.args.version known.args.level 0 known.args.codewords.now
+          known.ranges.version,
+        known.picture-modules.ensures.value, known.deref.ensures.value)
+
+pub code-best_picture-penalty-score-requires-clause-few :
+    code-best_picture-penalty-score-requires-clause-few-goal {𝓁}
+code-best_picture-penalty-score-requires-clause-few known =
+    grind only
+      (length-picture known.args.version known.args.level known.masks.mask known.args.codewords.now
+          known.ranges.version,
+        known.picture-other.ensures.value, known.deref-2.ensures.value)
+
+pub penalty-penalty-line_points-requires : penalty-penalty-line_points-requires-goal {𝓁}
+penalty-penalty-line_points-requires known =
+    grind only
+      (length-line known.args.wide (known.loop-i.i * known.args.wide) 1 known.args.modules.now,
+        known.line-row.ensures.value, known.deref.ensures.value, known.requires.narrow)
+
+pub penalty-penalty-line_points-2-requires : penalty-penalty-line_points-2-requires-goal {𝓁}
+penalty-penalty-line_points-2-requires known =
+    grind only (length-line known.args.wide known.loop-i.i known.args.wide known.args.modules.now,
+      known.line.ensures.value, known.deref-2.ensures.value, known.requires.narrow)
+
+pub penalty-penalty-squares-requires : penalty-penalty-squares-requires-goal {𝓁}
+penalty-penalty-squares-requires known =
+    grind only
+      (length-line known.args.wide ((known.loop-i.i - 1) * known.args.wide) 1
+          known.args.modules.now,
+        known.line-then-i-gt0.ensures.value, known.deref-then-i-gt0.ensures.value,
+        known.requires.narrow)
+
+pub penalty-line-places-preserved : penalty-line-places-preserved-goal {𝓁}
+penalty-line-places-preserved known =
+    let modules = known.args.modules.now in
+    let count = known.args.count in
+    let step = known.args.step in
+    let round = known.places.places-counter in
+    let at = known.places.at in
+    let fits : round + 1 < address_space known.target =
+      omega only (known.places-test.is, known.requires.count, known.wide_words.address_space) in
+    let next = mod-eq_of_lt fits in
+    let bit : known.match-get.value ≡ get_or modules at false = elim known.match-get.branch [
+      | inl way ↦ grind (way.value-is, way.in-Some.is, known.get.ensures.value,
+          get-of-found modules at way.in-Some.field-0.now)
+      | inr way ↦ grind (way.value-is, way.in-None.is, known.get.ensures.value, get-past modules at)
+    ] in
+    (omega only (next, known.places-test.is),
+      omega only (next, known.at.is, known.places.invariant.1, known.requires.step),
+      ap (λ n. known.borrow-push.new ++ line (count - n) known.at.result step modules) next
+        ∙ ap (λ n. known.borrow-push.new ++ line (count - (round + 1)) n step modules) known.at.is
+        ∙ line-next count round at step modules known.match-get.value known.places.line
+            known.borrow-push.new (line count known.args.start step modules) known.places-test.is
+            bit known.push.ensures.value known.places.invariant.2)
+
+pub penalty-run_points-overflow_add-total : penalty-run_points-overflow_add-total-goal {𝓁}
+penalty-run_points-overflow_add-total known =
+    let few : known.if-run-eq5.value ≤ 3 = elim known.if-run-eq5.branch [
+      | inl way ↦ omega only way.value-is
+      | inr way ↦ elim way.if-run-gt5.branch [
+        | inl more ↦ omega only (way.value-is, more.value-is)
+        | inr more ↦ omega only (way.value-is, more.value-is)
+      ]
+    ] in
+    omega only (few, known.loop-is_dark.invariant.1, known.requires, known.wide_words.address_space,
+      run_points-few false 0 known.args.line.now)
+
+pub penalty-run_points-returns-clause-small : penalty-run_points-returns-clause-small-goal {𝓁}
+penalty-run_points-returns-clause-small known =
+    omega only
+      (known.loop-is_dark.invariant.1, known.requires, run_points-few false 0 known.args.line.now)
+
+-- There are at most two more runs than modules.
+finders-small : (line : List Bool) (found : ℕ) (all : List ℕ)
+    → length line ≤ 1037
+    → all ≡ runs line
+    → found ≤ 2 * length all
+    → found ≤ 2078
+finders-small line found all short all-is small =
+    omega only (small, ap length all-is, runs-few (length line) false (length line) line, short)
+
+pub penalty-line_points-overflow_mul-result : penalty-line_points-overflow_mul-result-goal {𝓁}
+penalty-line_points-overflow_mul-result known =
+    let all : known.deref.result.now ≡ runs known.args.line.now =
+      grind only (known.deref.ensures.value, known.runs.ensures.value) in
+    omega only (known.wide_words.address_space,
+      finders-small known.args.line.now known.finders.result known.deref.result.now known.requires
+        all known.finders.ensures.small)
+
+pub penalty-line_points-overflow_add-result : penalty-line_points-overflow_add-result-goal {𝓁}
+penalty-line_points-overflow_add-result known =
+    let all : known.deref.result.now ≡ runs known.args.line.now =
+      grind only (known.deref.ensures.value, known.runs.ensures.value) in
+    omega only (known.wide_words.address_space, known.run_points.ensures.small,
+      finders-small known.args.line.now known.finders.result known.deref.result.now known.requires
+        all known.finders.ensures.small)
+
+pub penalty-line_points-returns-clause-small : penalty-line_points-returns-clause-small-goal {𝓁}
+penalty-line_points-returns-clause-small known =
+    let all : known.deref.result.now ≡ runs known.args.line.now =
+      grind only (known.deref.ensures.value, known.runs.ensures.value) in
+    omega only (known.run_points.ensures.small,
+      finders-small known.args.line.now known.finders.result known.deref.result.now known.requires
+        all known.finders.ensures.small)

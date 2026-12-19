@@ -5,8 +5,11 @@ mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.coilmend.specs.Code use parity
 from Rattle.coiltile.crate.proofs.PathLaws use Each, Inside
+from Rattle.coiltile.crate.proofs.PenaltyLaws use Least, up-to
 from Rattle.coiltile.specs.Bits use bits_of, bytes_of
 from Rattle.coiltile.specs.Blocks use data_lengths, firsts, split, weave
+from Rattle.coiltile.specs.Penalty use
+    dark, finders, line, run_points, runs, runs_from, score, squares
 from Rattle.coiltile.specs.Picture use
     draw, part, path, patterns, picture, row, rows, shade, side, strip, strips
 from Rattle.coiltile.specs.Stream use fill, filler, smallest, smallest_from
@@ -173,14 +176,70 @@ picture-draw = record {
 abbrev pub code-best_picture : given.code-best_picture-given
 code-best_picture = record {
   masks = λ now.
-      (now.best < 8) × (now.modules ≡ picture now.version now.level now.best now.codewords.now);
+      (now.best < now.mask)
+      × (now.mask ≤ 8)
+      × (now.modules ≡ picture now.version now.level now.best now.codewords.now)
+      × (now.least ≡ score now.version now.level now.codewords.now now.best)
+      × Least (score now.version now.level now.codewords.now) now.mask now.best;
   masks-measure = λ now. 8 - now.mask;
 }
 
--- ---- The penalty, which only has to end
+-- ---- The penalty, and bounds that keep it from overflowing
+
+abbrev pub penalty-penalty : given.penalty-penalty-given
+penalty-penalty = record {
+  loop-i = λ now.
+      let wide = now.wide in
+      let modules = now.modules.now in
+      (now.i ≤ wide)
+      × (now.total ≡ up-to now.i wide modules)
+      × (now.total ≤ 107536900 + now.i * 200000);
+}
+
+abbrev pub penalty-line : given.penalty-line-given
+penalty-line = record {
+  places = λ now.
+      (now.places-counter ≤ now.count)
+      × (now.at ≤ now.start + now.places-counter * 1037)
+      × (now.line ++ line (now.count - now.places-counter) now.at now.step now.modules.now
+          ≡ line now.count now.start now.step now.modules.now);
+}
+
+abbrev pub penalty-run_points : given.penalty-run_points-given
+penalty-run_points = record {
+  loop-is_dark = λ now.
+      (now.run + length now.is_dark-iterator ≤ length now.line.now)
+      × (now.total + run_points now.last now.run now.is_dark-iterator
+          ≡ run_points false 0 now.line.now);
+}
+
+abbrev pub penalty-runs : given.penalty-runs-given
+penalty-runs = record {
+  loop-is_dark = λ now.
+      (now.run + length now.is_dark-iterator ≤ length now.line.now * 2)
+      × (now.runs ++ runs_from (length now.line.now) now.last now.run now.is_dark-iterator
+          ≡ runs now.line.now);
+}
 
 abbrev pub penalty-finders : given.penalty-finders-given
-penalty-finders = record { runs = λ _. Unit {0}; runs-measure = λ now. length now.left }
+penalty-finders = record {
+  runs = λ now.
+      (now.count + 2 * length now.left.now ≤ 2 * length now.runs.now)
+      × (now.count + finders now.left.now ≡ finders now.runs.now);
+  runs-measure = λ now. length now.left;
+}
 
 abbrev pub penalty-squares : given.penalty-squares-given
-penalty-squares = record { squares = λ _. Unit {0}; squares-measure = λ now. length now.above }
+penalty-squares = record {
+  squares = λ now.
+      (now.total + 3 * length now.upper.now ≤ 3 * length now.above.now)
+      × (now.total + squares now.upper.now now.lower.now ≡ squares now.above.now now.below.now);
+  squares-measure = λ now. length now.upper;
+}
+
+abbrev pub penalty-dark : given.penalty-dark-given
+penalty-dark = record {
+  loop-is_dark = λ now.
+      (now.dark + length now.is_dark-iterator ≤ length now.modules.now)
+      × (now.dark + dark now.is_dark-iterator ≡ dark now.modules.now);
+}

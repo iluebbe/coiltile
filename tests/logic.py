@@ -2,7 +2,7 @@
 """Tests the logic as ordinary Rust, with the contracts taken out. That needs rustc, and not Rattle.
 
 It runs the unit tests, and then compares the program as tests/differential.py does, which also gets any further
-arguments. With --bugs it plants each bug of tests/bugs.py too, and requires that this comparison finds it.
+arguments. With --bugs it plants each bug of tests/bugs.py too, and requires that one of both finds it.
 """
 
 import argparse
@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 
-from bugs import BUGS, TASTE
+from bugs import BUGS
 
 CRATE = "coiltile"
 USES = "coilmend"
@@ -78,7 +78,10 @@ def is_found(folder, sources, used, oracle, bug):
         raise SystemExit(f"{name} has to have this once: {old}")
     program = build(folder, {**sources, name: sources[name].replace(old, new)}, used)
     arguments = ["--oracle", oracle, "--seed", "1", "--cases", "200"]
-    return differential(program, *arguments, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0
+    quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if differential(program, *arguments, **quiet).returncode != 0:
+        return True
+    return subprocess.run(unit(folder, used), **quiet).returncode != 0
 
 
 def main():
@@ -101,15 +104,14 @@ def main():
         differential(program, "--oracle", options.oracle, *rest, check=True)
         if not options.bugs:
             return
-        bugs = BUGS + TASTE
         with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
-            found = list(pool.map(lambda it: is_found(work / f"bug-{it[0]}", sources, used, options.oracle, it[1]), enumerate(bugs)))
-    for (name, old, new), is_caught in zip(bugs, found, strict=True):
+            found = list(pool.map(lambda it: is_found(work / f"bug-{it[0]}", sources, used, options.oracle, it[1]), enumerate(BUGS)))
+    for (name, old, new), is_caught in zip(BUGS, found, strict=True):
         if not is_caught:
             print(f"nothing finds this bug in {name}:\n  {old}\n  {new}", file=sys.stderr)
     if not all(found):
         sys.exit(1)
-    print(f"{len(bugs)} planted bugs are found")
+    print(f"{len(BUGS)} planted bugs are found")
 
 
 if __name__ == "__main__":
