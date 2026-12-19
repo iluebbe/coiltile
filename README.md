@@ -63,7 +63,7 @@ The main theorem is [`scan-picture`](coiltile/proofs/ScanLaws.antt). The parity 
 1. [`check_policy.py`](ci/check_policy.py) refuses build files that skip proofs, assume axioms or call foreign code, proofs that nothing checks, and a changed copy of coilmend.
 2. `bazel build //...` checks the proofs.
 3. `bazel test //...` compares a whole code with a known one, and the capacities with the standard's.
-4. [`differential.py`](tests/differential.py) compares the executable with [`qrcodegen`](https://crates.io/crates/qrcodegen), module by module and with the same mask, and has [`rqrr`](https://crates.io/crates/rqrr) read each code. The proofs don't replace this, since Rattle's front end is trusted and not verified, and a specification can be wrong too.
+4. [`differential.py`](tests/differential.py) compares the executable with [`qrcodegen`](https://crates.io/crates/qrcodegen), module by module and with the same mask, and has [`rqrr`](https://crates.io/crates/rqrr) read the modules of each code. The proofs don't replace this, since Rattle's front end is trusted and not verified, and a specification can be wrong too.
 5. [`refused.py`](tests/refused.py) plants bugs in the source, and fails unless the proofs refuse each. `prove_locally.sh` and GitHub run it after the others, in their own copy, since it changes files.
 
 ## Building

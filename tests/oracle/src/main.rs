@@ -17,16 +17,12 @@ fn encode(text: &[u8], level: QrCodeEcc) -> Option<QrCode> {
     QrCode::encode_segments_advanced(&segments, level, least, most, mask, false).ok()
 }
 
-/// What rqrr reads, with three pixels for each module and the light area around it.
+/// What rqrr reads from the modules. Its search for a code in an image sometimes misses a module of a large one, so it
+/// doesn't get an image.
 fn read(code: &QrCode) -> Vec<u8> {
-    let wide = (code.size() as usize + 8) * 3;
-    let mut image = rqrr::PreparedImage::prepare_from_greyscale(wide, wide, |x, y| {
-        if code.get_module(x as i32 / 3 - 4, y as i32 / 3 - 4) { 0 } else { 255 }
-    });
-    let grids = image.detect_grids();
-    assert_eq!(grids.len(), 1);
+    let modules = rqrr::SimpleGrid::from_func(code.size() as usize, |x, y| code.get_module(x as i32, y as i32));
     let mut text = Vec::new();
-    grids[0].decode_to(&mut text).unwrap();
+    rqrr::Grid::new(modules).decode_to(&mut text).unwrap();
     text
 }
 
