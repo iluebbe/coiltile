@@ -18,6 +18,8 @@ from bugs import BUGS
 
 CRATE = "coiltile"
 USES = "coilmend"
+# A bug may make a loop endless, so a program with one gets 2 GiB of memory and 60 seconds.
+LIMITS = ("prlimit", "--as=2147483648", "--cpu=60")
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CLAUSE = re.compile(r"\s*(ghost|requires|ensures)\b")
 ATTRIBUTE = re.compile(r"\s*#!?\[(targets\(.*\)|total|partial)\]")
@@ -68,8 +70,8 @@ def unit(folder, used):
     return [folder / "unit", "--quiet"]
 
 
-def differential(program, *arguments, **options):
-    return subprocess.run([sys.executable, ROOT / "tests/differential.py", *arguments, program], **options)
+def differential(program, *arguments, before=(), **options):
+    return subprocess.run([*before, sys.executable, ROOT / "tests/differential.py", *arguments, program], **options)
 
 
 def is_found(folder, sources, used, oracle, bug):
@@ -79,9 +81,9 @@ def is_found(folder, sources, used, oracle, bug):
     program = build(folder, {**sources, name: sources[name].replace(old, new)}, used)
     arguments = ["--oracle", oracle, "--seed", "1", "--cases", "200"]
     quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
-    if differential(program, *arguments, **quiet).returncode != 0:
+    if differential(program, *arguments, before=LIMITS, **quiet).returncode != 0:
         return True
-    return subprocess.run(unit(folder, used), **quiet).returncode != 0
+    return subprocess.run([*LIMITS, *unit(folder, used)], **quiet).returncode != 0
 
 
 def main():
@@ -100,7 +102,10 @@ def main():
         work = pathlib.Path(folder)
         used = library(work / "used", USES, sources_of(USES))
         program = build(work / "plain", sources, used)
-        subprocess.run(unit(work / "plain", used), check=True)
+        # If the limits stopped the right program too, they would seem to find every bug.
+        arguments = ["--oracle", options.oracle, "--seed", "1", "--cases", "200"]
+        differential(program, *arguments, before=LIMITS, stdout=subprocess.DEVNULL, check=True)
+        subprocess.run([*LIMITS, *unit(work / "plain", used)], check=True)
         differential(program, "--oracle", options.oracle, *rest, check=True)
         if not options.bugs:
             return
