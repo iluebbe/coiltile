@@ -2,7 +2,7 @@
 """Compares the built program with qrcodegen, module by module, and has rqrr read each code.
 
 The proofs are about MIR, and the front end that writes MIR is trusted. So this tests the executable. It also tests that
-the specification is that of QR codes, and which mask is chosen, which no contract says.
+the specification is that of QR codes, also in how it counts the points of a mask.
 """
 
 import argparse

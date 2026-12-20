@@ -88,7 +88,6 @@ pub fn encode(text: &[u8], level: Level) -> Option<Code>
 
 /// The picture with the mask that is easiest to read, and the first of them if there are several.
 fn best_picture(version: u8, level: Level, codewords: &[u8]) -> (u8, Vec<bool>)
-    ensures mask { result.0 < 8 }
     ensures best { penalties.IsBest version level codewords.now result.0 }
     ensures picture { result.1 ≡ twin.picture version level result.0 codewords.now }
 {

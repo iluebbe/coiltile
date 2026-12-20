@@ -3,8 +3,9 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌-◌, ◌/◌
 from Rattle.coilmend.specs.Code use is_codeword, parity
 from Rattle.coiltile.specs.Stream use read, write
-from Rattle.coiltile.specs.Version use Level, block_count, capacity, parity_length
-from native.List use drop, replicate, take
+from Rattle.coiltile.specs.Version use Level, block_count, capacity, codewords, parity_length
+from native.Bool use eqb
+from native.List use drop, length, replicate, take
 from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
@@ -89,15 +90,17 @@ are_codewords _ (_ ∷ _) [] = false
 are_codewords count (block ∷ blocks) (checks ∷ parities) =
     is_codeword count (block ++ checks) && are_codewords count blocks parities
 
--- Gives the data, unless some block is damaged. This reader doesn't mend.
+-- Gives the data, unless some block is damaged or the number of bytes is wrong. This reader doesn't mend.
 abbrev pub gather : (version : ℕ) → Level → List ℕ → Option (List ℕ)
-gather version level codewords =
-    let blocks =
-      unweave (suc (short_length version level)) (data_lengths version level) codewords in
+gather version level bytes =
+    let blocks = unweave (suc (short_length version level)) (data_lengths version level) bytes in
     let parities =
       unweave (parity_length version level) (parity_lengths version level)
-        (drop (capacity version level) codewords) in
-    cond (are_codewords (parity_length version level) blocks parities) (some (join blocks)) none
+        (drop (capacity version level) bytes) in
+    cond
+      (eqb (length bytes) (codewords version)
+        && are_codewords (parity_length version level) blocks parities)
+      (some (join blocks)) none
 
 -- From a text to all codewords, and back.
 
@@ -109,4 +112,4 @@ read_if_whole _ none = none
 read_if_whole version (some message) = read version message
 
 abbrev pub decode : (version : ℕ) → Level → List ℕ → Option (List ℕ)
-decode version level codewords = read_if_whole version (gather version level codewords)
+decode version level bytes = read_if_whole version (gather version level bytes)

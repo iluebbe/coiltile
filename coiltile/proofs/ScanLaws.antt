@@ -5,7 +5,7 @@ from Rattle.coilmend.specs.Bytes use AreBytes
 from Rattle.coiltile.crate.proofs.BitsLaws use bytes-first, length-bits, value-bits
 from Rattle.coiltile.crate.proofs.BlocksLaws use decode-encode, encode-bytes, length-encode
 from Rattle.coiltile.crate.proofs.DrawLaws use
-    collect-draw, draw-keeps, free_count, length-rows, padded, rows-at
+    collect-draw, draw-keeps, free_count, length-rows, padded, rows-at, square-picture
 from Rattle.coiltile.crate.proofs.EachLaws use all, both, each-version
 from Rattle.coiltile.crate.proofs.PathLaws use Place, each-map, path-distinct, path-inside
 from Rattle.coiltile.specs.Bits use bits, bits_of, bytes_of, next, pack
@@ -14,14 +14,14 @@ from Rattle.coiltile.specs.Picture use
     Always, Format, Free, Part, Version, bit_of, format_number, is_free, part, path, patterns,
     picture, shade, side
 from Rattle.coiltile.specs.Reader use
-    collect, format_from, format_places, module_at, number_at, scan, scan_as
+    collect, format_from, format_places, is_square, module_at, number_at, scan, scan_as
 from Rattle.coiltile.specs.Stream use fits
 from Rattle.coiltile.specs.Version use Level, high, low, medium, modules, quartile
-from native.Bool use eqb, ltb
+from native.Bool use eqb, eqb-eq-true_iff, leb-eq-true_iff, ltb
 from native.List use drop, length, length-append
-from std.Bool use Bool, false, true, ◌&&◌
+from std.Bool use Bool, cond, false, true, ◌&&◌
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
-from std.Option use some
+from std.Option use none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- ---- What holds for each version
@@ -226,6 +226,20 @@ collect-picture version level mask codewords some-version small are long =
 
 -- ---- The text
 
+all-true : (a b c d : Bool) → a ≡ true → b ≡ true → c ≡ true → d ≡ true → (a && b && c && d) ≡ true
+all-true a b c d is-a is-b is-c is-d = grind only (is-a, is-b, is-c, is-d)
+
+is-square : (version : ℕ) (modules : List Bool)
+    → 0 < version
+    → version < 41
+    → length modules ≡ side version * side version
+    → is_square (side version) modules ≡ true
+is-square version modules some-version small long =
+    all-true _ _ _ _ ((leb-eq-true_iff 21 (side version)).1 (omega only some-version))
+      ((leb-eq-true_iff (side version) 177).1 (omega only small))
+      ((eqb-eq-true_iff (side version % 4) 1).1 omega)
+      ((eqb-eq-true_iff (length modules) (side version * side version)).1 long)
+
 pub scan-picture : (version : ℕ) (level : Level) (mask : ℕ) (text : List ℕ)
     → 0 < version
     → version < 41
@@ -236,8 +250,15 @@ pub scan-picture : (version : ℕ) (level : Level) (mask : ℕ) (text : List ℕ
 scan-picture version level mask text some-version small small-mask are fit =
     let codewords = encode version level text in
     let modules = picture version level mask codewords in
-    ap (λ v. scan_as v (format_from (number_at (side version) 0 format_places modules)) modules)
-      (version-back version)
+    ap
+      (λ test.
+        cond test
+          (scan_as ((side version - 17) / 4)
+            (format_from (number_at (side version) 0 format_places modules)) modules)
+          none)
+      (is-square version modules some-version small (square-picture version level mask codewords))
+    ∙ ap (λ v. scan_as v (format_from (number_at (side version) 0 format_places modules)) modules)
+        (version-back version)
     ∙ ap (λ number. scan_as version (format_from number) modules)
         (number-there version level mask codewords 0 format_places fifteen
           (places-say version some-version small))
@@ -246,7 +267,7 @@ scan-picture version level mask text some-version small small-mask are fit =
         (collect-picture version level mask codewords some-version small
           (encode-bytes version level text)
           (length-encode version level text some-version small fit))
-    ∙ decode-encode version level text small are fit
+    ∙ decode-encode version level text some-version small are fit
   where
     version-back : (v : ℕ) → (4 * v + 17 - 17) / 4 ≡ v
     version-back v = omega

@@ -15,7 +15,7 @@ from Rattle.coiltile.specs.Blocks use
 from Rattle.coiltile.specs.Stream use close, filler, fits, segment, smallest, smallest_from, write
 from Rattle.coiltile.specs.Version use
     Level, block_count, capacity, codewords, high, low, medium, parity_length, quartile
-from native.Bool use leb, ltb
+from native.Bool use eqb-eq-true_iff, leb, ltb
 from native.List use
     drop, length, length-append, length-drop, length-replicate, length-take_of_le, replicate, take,
     take-append-drop
@@ -244,57 +244,6 @@ all-valid count (block ∷ blocks) are =
       (true-of-codeword count (block ++ parity count block) (parity-valid count block are.0))
     ∙ all-valid count blocks are.1
 
--- The reader gets back the data.
-pub gather-arrange : (version : ℕ) (level : Level) (message : List ℕ)
-    → 0 < block_count version level
-    → AreBytes message
-    → length message ≡ capacity version level
-    → gather version level (arrange version level message) ≡ some message
-gather-arrange version level message some-blocks are long =
-    let sizes = data_lengths version level in
-    let rounds = suc (short_length version level) in
-    let count = parity_length version level in
-    let whole = capacity version level in
-    let blocks = split sizes message in
-    let checks = map (parity count) blocks in
-    let front = weave rounds blocks in
-    let back = weave count checks in
-    let sum : total sizes ≡ length message = total-data version level some-blocks ∙ sym long in
-    let same : lengths blocks ≡ sizes = lengths-split sizes message (omega only sum) in
-    let within : Within rounds (lengths blocks) =
-      subst (Within rounds) (sym same) (within-data version level) in
-    let same-checks : lengths checks ≡ parity_lengths version level =
-      lengths-parity count blocks
-      ∙ ap (λ n. replicate n count)
-          (length-split sizes message ∙ length-data version level some-blocks) in
-    let within-checks : Within count (lengths checks) =
-      subst (Within count) (sym same-checks)
-        (within-replicate count (block_count version level) count omega) in
-    let front-long : whole ≡ length front =
-      sym (
-        length-weave rounds blocks within ∙ ap total same ∙ total-data version level some-blocks) in
-    let data-back : unweave rounds sizes (front ++ back) ≡ blocks =
-      ap (λ it. unweave rounds it (front ++ back)) (sym same)
-      ∙ unweave-weave rounds blocks back within in
-    let checks-back : unweave count (parity_lengths version level) (drop whole (front ++ back))
-        ≡ checks =
-      ap (λ n. unweave count (parity_lengths version level) (drop n (front ++ back))) front-long
-      ∙ ap (unweave count (parity_lengths version level))
-          (drop-front front back ∙ sym (append-nil back))
-      ∙ ap (λ it. unweave count it (back ++ [])) (sym same-checks)
-      ∙ unweave-weave count checks [] within-checks in
-    ap
-      (λ it.
-        cond
-          (are_codewords count it
-            (unweave count (parity_lengths version level) (drop whole (front ++ back))))
-          (some (join it)) none)
-      data-back
-    ∙ ap (λ it. cond (are_codewords count blocks it) (some (join blocks)) none) checks-back
-    ∙ ap (λ test. cond test (some (join blocks)) none)
-        (all-valid count blocks (split-bytes sizes message are))
-    ∙ ap some (join-split sizes message sum)
-
 -- What is written are bytes.
 
 filler-bytes : (count now then : ℕ) → now < 256 → then < 256 → AreBytes (filler count now then)
@@ -342,43 +291,6 @@ some-blocks version quartile small =
     grind only (all-holds 41 (λ v. ltb 0 (block_count v quartile)) refl version small)
 some-blocks version high small =
     grind only (all-holds 41 (λ v. ltb 0 (block_count v high)) refl version small)
-
--- The reader gets back the text.
-pub decode-encode : (version : ℕ) (level : Level) (text : List ℕ)
-    → version < 41
-    → AreBytes text
-    → fits version level text ≡ true
-    → decode version level (encode version level text) ≡ some text
-decode-encode version level text small are fit =
-    ap (read_if_whole version) (
-      gather-arrange version level (write version level text) (some-blocks version level small)
-        (write-bytes version level text) (length-write version level text fit))
-    ∙ read-write version level text are fit
-
-smallest-from-small : (tries version : ℕ) (level : Level) (text : List ℕ) (found : ℕ)
-    → tries + version ≤ 41
-    → smallest_from tries version level text ≡ some found
-    → found < 41
-smallest-from-small zero version level text found _ is = absurd cc
-smallest-from-small (suc tries) version level text found small is =
-    go (smallest-from-small tries (suc version) level text found (omega only small))
-      (fits version level text) is
-  where
-    go :
-        (smallest_from tries (suc version) level text ≡ some found → found < 41)
-        → (here : Bool)
-        → cond here (some version) (smallest_from tries (suc version) level text) ≡ some found
-        → found < 41
-    go further true is = let same : version ≡ found = grind only is in omega only (same, small)
-    go further false is = further is
-
-pub decode-smallest : (level : Level) (text : List ℕ) (version : ℕ)
-    → AreBytes text
-    → smallest level text ≡ some version
-    → decode version level (encode version level text) ≡ some text
-decode-smallest level text version are is =
-    decode-encode version level text (smallest-from-small 40 1 level text version omega is) are
-      (smallest-from-fits 40 1 level text version is)
 
 -- All codewords are bytes, and as many as the version has.
 
@@ -434,6 +346,108 @@ length-encode version level text some-version small fit =
     let turned : block_count version level * count ≡ count * block_count version level = grind in
     omega only (length-append (weave rounds blocks) (weave count checks), front, back, turned,
       enough version level some-version small)
+
+-- The reader gets back the data.
+pub gather-arrange : (version : ℕ) (level : Level) (message : List ℕ)
+    → 0 < block_count version level
+    → AreBytes message
+    → length message ≡ capacity version level
+    → length (arrange version level message) ≡ codewords version
+    → gather version level (arrange version level message) ≡ some message
+gather-arrange version level message some-blocks are long right-size =
+    let sizes = data_lengths version level in
+    let rounds = suc (short_length version level) in
+    let count = parity_length version level in
+    let whole = capacity version level in
+    let blocks = split sizes message in
+    let checks = map (parity count) blocks in
+    let front = weave rounds blocks in
+    let back = weave count checks in
+    let sum : total sizes ≡ length message = total-data version level some-blocks ∙ sym long in
+    let same : lengths blocks ≡ sizes = lengths-split sizes message (omega only sum) in
+    let within : Within rounds (lengths blocks) =
+      subst (Within rounds) (sym same) (within-data version level) in
+    let same-checks : lengths checks ≡ parity_lengths version level =
+      lengths-parity count blocks
+      ∙ ap (λ n. replicate n count)
+          (length-split sizes message ∙ length-data version level some-blocks) in
+    let within-checks : Within count (lengths checks) =
+      subst (Within count) (sym same-checks)
+        (within-replicate count (block_count version level) count omega) in
+    let front-long : whole ≡ length front =
+      sym (
+        length-weave rounds blocks within ∙ ap total same ∙ total-data version level some-blocks) in
+    let data-back : unweave rounds sizes (front ++ back) ≡ blocks =
+      ap (λ it. unweave rounds it (front ++ back)) (sym same)
+      ∙ unweave-weave rounds blocks back within in
+    let checks-back : unweave count (parity_lengths version level) (drop whole (front ++ back))
+        ≡ checks =
+      ap (λ n. unweave count (parity_lengths version level) (drop n (front ++ back))) front-long
+      ∙ ap (unweave count (parity_lengths version level))
+          (drop-front front back ∙ sym (append-nil back))
+      ∙ ap (λ it. unweave count it (back ++ [])) (sym same-checks)
+      ∙ unweave-weave count checks [] within-checks in
+    ap
+      (λ test.
+        cond
+          (test
+            && are_codewords count (unweave rounds sizes (front ++ back))
+                (unweave count (parity_lengths version level) (drop whole (front ++ back))))
+          (some (join (unweave rounds sizes (front ++ back)))) none)
+      ((eqb-eq-true_iff (length (front ++ back)) (codewords version)).1 right-size)
+    ∙ ap
+        (λ it.
+          cond
+            (are_codewords count it
+              (unweave count (parity_lengths version level) (drop whole (front ++ back))))
+            (some (join it)) none)
+        data-back
+    ∙ ap (λ it. cond (are_codewords count blocks it) (some (join blocks)) none) checks-back
+    ∙ ap (λ test. cond test (some (join blocks)) none)
+        (all-valid count blocks (split-bytes sizes message are))
+    ∙ ap some (join-split sizes message sum)
+
+-- The reader gets back the text.
+pub decode-encode : (version : ℕ) (level : Level) (text : List ℕ)
+    → 0 < version
+    → version < 41
+    → AreBytes text
+    → fits version level text ≡ true
+    → decode version level (encode version level text) ≡ some text
+decode-encode version level text some-version small are fit =
+    ap (read_if_whole version) (
+      gather-arrange version level (write version level text) (some-blocks version level small)
+        (write-bytes version level text) (length-write version level text fit)
+        (length-encode version level text some-version small fit))
+    ∙ read-write version level text are fit
+
+smallest-from-small : (tries version : ℕ) (level : Level) (text : List ℕ) (found : ℕ)
+    → tries + version ≤ 41
+    → smallest_from tries version level text ≡ some found
+    → version ≤ found × found < 41
+smallest-from-small zero version level text found _ is = absurd cc
+smallest-from-small (suc tries) version level text found small is =
+    go (smallest-from-small tries (suc version) level text found (omega only small))
+      (fits version level text) is
+  where
+    go :
+        (smallest_from tries (suc version) level text ≡ some found
+          → suc version ≤ found × found < 41)
+        → (here : Bool)
+        → cond here (some version) (smallest_from tries (suc version) level text) ≡ some found
+        → version ≤ found × found < 41
+    go further true is =
+        let same : version ≡ found = grind only is in (omega only same, omega only (same, small))
+    go further false is = let it = further is in (omega only it.0, it.1)
+
+pub decode-smallest : (level : Level) (text : List ℕ) (version : ℕ)
+    → AreBytes text
+    → smallest level text ≡ some version
+    → decode version level (encode version level text) ≡ some text
+decode-smallest level text version are is =
+    let it = smallest-from-small 40 1 level text version omega is in
+    decode-encode version level text (omega only it.0) it.1 are
+      (smallest-from-fits 40 1 level text version is)
 
 firsts-bytes : (blocks : List (List ℕ)) → Each blocks → AreBytes (firsts blocks)
 firsts-bytes [] _ = record {}

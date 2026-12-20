@@ -276,13 +276,15 @@ square-few : (wide : ℕ) → wide ≤ 1037 → wide * wide ≤ 1075369
 square-few wide few = omega only (mul-le-mul few few)
 
 -- How many modules there are, and that they are few for any version that a byte can hold.
+pub square-picture : (version : ℕ) (level : Level) (mask : ℕ) (codewords : List ℕ)
+    → length (picture version level mask codewords) ≡ side version * side version
+square-picture version level mask codewords =
+    length-draw version mask (path version) (bits_of codewords) (patterns version level mask)
+    ∙ length-rows (side version) (side version) 0 λ x y. shade version level mask (part version x y)
+
 pub length-picture : (version : ℕ) (level : Level) (mask : ℕ) (codewords : List ℕ)
     → version < 256
     → length (picture version level mask codewords) ≤ 1075369
 length-picture version level mask codewords small =
     let wide : side version ≤ 1037 = omega only small in
-    let all : length (picture version level mask codewords) ≡ side version * side version =
-      length-draw version mask (path version) (bits_of codewords) (patterns version level mask)
-      ∙ length-rows (side version) (side version) 0
-          λ x y. shade version level mask (part version x y) in
-    let most = square-few (side version) wide in omega only (all, most)
+    omega only (square-picture version level mask codewords, square-few (side version) wide)

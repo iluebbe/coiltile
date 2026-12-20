@@ -22,7 +22,7 @@ echo -n "https://example.com/" | coiltile_cli m > code.svg
 - **A reader gets the text back.** [`scan`](coiltile/specs/Reader.antt) finds the level and the mask in the picture, takes the codewords from it, checks each block, and gives exactly the text.
 - **The picture is that of the standard**, as [`picture`](coiltile/specs/Picture.antt) describes it, module by module, in versions 1 to 40.
 - **It is the smallest version** that the text fits in, and `None` only if it fits in none.
-- **It has the mask that is easiest to read**, with the fewest points by the rules of the standard ([`Penalty`](coiltile/specs/Penalty.antt)), and the first of them if there are several.
+- **It has the mask that is easiest to read**, with the fewest points by the rules of the standard ([`Penalty`](coiltile/specs/Penalty.antt)), and the first of them if there are several. The standard can be read in more than one way about what looks like a finder pattern. This counts as [`qrcodegen`](https://crates.io/crates/qrcodegen) does, and other encoders may take another mask. Readers take all of them.
 
 It always ends and doesn't panic, which Rattle proves too. `is_dark` gives the modules of that picture, and light outside of it.
 

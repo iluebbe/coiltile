@@ -32,6 +32,7 @@ BUGS = [
     ("picture.rt", "right, count % 2 == 1);", "right, count % 2 == 0);"),
     ("picture.rt", "{ !bit } else { bit }", "{ bit } else { !bit }"),
     ("code.rt", "best = mask;", "best = 0;"),
+    ("code.rt", "while mask < 8 {", "while mask < 9 {"),
     ("code.rt", "y * side + x", "x * side + y"),
     ("code.rt", "if score < least {", "if score <= least {"),
     ("penalty.rt", "if run == 5 { 3 }", "if run == 5 { 4 }"),

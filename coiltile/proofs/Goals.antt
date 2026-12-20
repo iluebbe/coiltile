@@ -391,7 +391,7 @@ code-encode-returns-clause-read known code is =
     let read : scan (side version) known.best_picture-mask.result.1 ≡ some text =
       ap (scan (side version)) drawn
       ∙ scan-picture version level mask text (omega only it.0) (omega only it.1)
-          known.best_picture-mask.ensures.mask (bytes-of-items text known.ranges.text-items)
+          known.best_picture-mask.ensures.best.0 (bytes-of-items text known.ranges.text-items)
           (smallest-from-fits 40 1 level text version found) in
     grind only (is, read)
 

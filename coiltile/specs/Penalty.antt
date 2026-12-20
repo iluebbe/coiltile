@@ -1,5 +1,8 @@
 -- Which mask a code gets. A reader can read any of them, but large areas of one color make it harder, and so does what
 -- looks like a finder pattern. ISO/IEC 18004 counts points for that, and takes the mask with the fewest.
+--
+-- The standard can be read in more than one way about what looks like a finder pattern. This counts as `qrcodegen`
+-- does: a pattern may be larger than the real ones, and the light area around the code belongs to its light runs.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.coiltile.specs.Picture use distance, picture, side
@@ -102,10 +105,12 @@ penalty wide modules =
 abbrev pub score : (version : ℕ) → Level → (codewords : List ℕ) (mask : ℕ) → ℕ
 score version level codewords mask = penalty (side version) (picture version level mask codewords)
 
--- No other mask has fewer points, and those before it have more.
+-- It is one of the eight masks. None of them has fewer points, and those before it have more.
 abbrev pub IsBest : (version : ℕ) → Level → (codewords : List ℕ) (mask : ℕ) → Type 0
 IsBest version level codewords mask =
-    (other : ℕ)
-    → other < 8
-    → (score version level codewords mask ≤ score version level codewords other)
-      × (other < mask → score version level codewords mask < score version level codewords other)
+    (mask < 8)
+    × ((other : ℕ)
+        → other < 8
+        → (score version level codewords mask ≤ score version level codewords other)
+          × (other < mask
+              → score version level codewords mask < score version level codewords other))

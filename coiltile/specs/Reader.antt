@@ -5,9 +5,9 @@ from Rattle.coiltile.specs.Bits use bytes_of, next
 from Rattle.coiltile.specs.Blocks use decode
 from Rattle.coiltile.specs.Picture use flips, format_number, is_free, part, path, turned
 from Rattle.coiltile.specs.Version use Level, high, low, medium, quartile
-from native.Bool use eqb
-from native.List use get_or
-from std.Bool use Bool, cond, false
+from native.Bool use eqb, leb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, ◌&&◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 
@@ -66,7 +66,14 @@ scan_as _ none _ = none
 scan_as version (some (level, mask)) modules =
     decode version level (bytes_of (collect version mask (path version) modules))
 
+-- Version 1 has 21 modules on a side, and each further one has 4 more, up to version 40.
+abbrev pub is_square : (wide : ℕ) → List Bool → Bool
+is_square wide modules =
+    leb 21 wide && leb wide 177 && eqb (wide % 4) 1 && eqb (length modules) (wide * wide)
+
 -- From a square of modules to its text.
 abbrev pub scan : (wide : ℕ) → List Bool → Option (List ℕ)
 scan wide modules =
-    scan_as ((wide - 17) / 4) (format_from (number_at wide 0 format_places modules)) modules
+    cond (is_square wide modules)
+      (scan_as ((wide - 17) / 4) (format_from (number_at wide 0 format_places modules)) modules)
+      none
